@@ -35,6 +35,7 @@
 #include <memory>
 #include <filesystem>
 #include <random>
+#include <unordered_set>
 #include <utility>
 #include <fstream>
 
@@ -3541,6 +3542,35 @@ private:
                         }
 
                         slots_data.push_back(slot.to_json(slots_debug == 0));
+                    }
+                    // Report global payload sizes once. Slots and saved prompts can share checkpoints.
+                    if (server_slot::telemetry_path() && !slots_data.empty()) {
+                        std::unordered_set<const common_prompt_checkpoint *> seen;
+                        size_t checkpoint_bytes = 0;
+                        const auto count_checkpoints = [&](const server_prompt & prompt) {
+                            for (const auto & ckpt : prompt.checkpoints) {
+                                if (seen.insert(ckpt.get()).second) {
+                                    checkpoint_bytes += ckpt->size();
+                                }
+                            }
+                        };
+                        for (const auto & slot : slots) {
+                            count_checkpoints(slot.prompt);
+                        }
+                        size_t state_bytes = 0;
+                        if (prompt_cache) {
+                            for (const auto & state : prompt_cache->states) {
+                                state_bytes += state.data.size();
+                                count_checkpoints(state.prompt);
+                            }
+                        }
+                        slots_data.front()["memory_telemetry"] = {
+                            {"state_bytes", state_bytes},
+                            {"states", prompt_cache ? prompt_cache->states.size() : 0},
+                            {"cache_mib", params_base.cache_ram_mib},
+                            {"checkpoint_bytes", checkpoint_bytes},
+                            {"checkpoints", seen.size()},
+                        };
                     }
                     SRV_DBG("n_idle_slots = %d\n", n_idle_slots);
 

@@ -11,6 +11,8 @@ import threading
 import time
 import urllib.request
 
+import memory_trace
+
 
 def read_tail(path, count, limit=2**20):
     rows = []
@@ -75,11 +77,11 @@ def gpu(index):
     return result
 
 
-def linux():
+def linux(port):
     memory = {line.split(":")[0]: int(line.split()[1]) for line in Path("/proc/meminfo").read_text().splitlines()}
     cpu = list(map(int, Path("/proc/stat").read_text().splitlines()[0].split()[1:9]))
     vm = {k: int(v) for k, v in map(str.split, Path("/proc/vmstat").read_text().splitlines())}
-    return dict(ram=(memory["MemTotal"] - memory["MemAvailable"]) / 1024,
+    return dict(**memory_trace.trace(port, memory, vm), ram=(memory["MemTotal"] - memory["MemAvailable"]) / 1024,
                 ram_total=memory["MemTotal"] / 1024, swap=(memory["SwapTotal"] - memory["SwapFree"]) / 1024,
                 ticks=sum(cpu), idle=cpu[3]+cpu[4], faults=vm["pgmajfault"], reads=vm["pgpgin"])
 
@@ -100,22 +102,29 @@ def slot_metrics(slot, previous, elapsed):
 
 
 def sample(previous, port, device):
-    row = dict(schema=1, **gpu(device))
+    row = dict(schema=1)
     try:
-        row.update(linux())
+        row.update(linux(port))
     except (OSError, KeyError, ValueError):
         pass
+    # Avoid starting another process when the guest is close to exhaustion.
+    if row.get("available", 512) >= 512:
+        row.update(gpu(device))
     row["ts"] = time.time()
     if previous and "ticks" in row and "ticks" in previous:
         dt = row["ts"] - previous["ts"]
+        memory_trace.rates(row, previous, dt)
         ticks = row["ticks"] - previous["ticks"]
         if 0 < dt < 30 and ticks > 0:
             row.update(cpu=100 * (1 - (row["idle"] - previous["idle"]) / ticks),
                        read_mib_s=max(0, row["reads"] - previous["reads"]) / dt / 1024,
                        major_faults_s=max(0, row["faults"] - previous["faults"]) / dt)
+    row["pressure"] = memory_trace.pressure(row)
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/slots", timeout=1) as response:
             slots = json.load(response)
+        if slots:
+            row.update(memory_trace.cache_metrics(slots[0]))
         last = previous or {}
         row["slots"] = [slot_metrics(s, last.get("slots") or [], row["ts"] - last.get("ts", 0))
                         for s in slots]
@@ -124,16 +133,55 @@ def sample(previous, port, device):
     return row
 
 
+def save_incident(path, history):
+    # Keep the last OOM separately so a later low-memory warning cannot replace it.
+    row = history[-1]
+    level = row.get("pressure")
+    if level not in ("critical", "oom", "pressure"):
+        return
+    if level != "oom" and len(history) > 1 and history[-2].get("pressure") == level:
+        return
+    target = path.with_suffix("." + level + ".json")
+    temp = target.with_suffix(".tmp")
+    with temp.open("w") as f:
+        json.dump(dict(event=level, ts=row["ts"], samples=list(history)[-61:]), f)
+    temp.replace(target)
+
+
+def report(level, path, samples):
+    if not samples:
+        print("No samples in", path)
+        return
+    print(level, time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(samples[-1]["ts"])), path)
+    print("Memory in MiB, swap in/out in MiB/s, full stalls in %, active slot throughput in tokens/s")
+    print("  time       avail   swapFree     RSS    anon    file  states   ckpts   stall      in     out     t/s")
+    for row in samples:
+        values = [row.get(k) for k in ("available", "swap_free", "rss", "anon", "file", "state_mib",
+                                       "checkpoint_mib", "psi_full", "swap_in", "swap_out")]
+        values.append(next((s.get("tps") for s in row.get("slots") or [] if s["busy"]), None))
+        print(" ", time.strftime("%H:%M:%S", time.localtime(row["ts"])),
+              " ".join(f"{v:7.1f}" if v is not None else "      -" for v in values))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--file", type=Path, default=Path(os.getenv("LLAMA_TELEMETRY_FILE", "requests.jsonl")))
     parser.add_argument("--port", type=int, default=18184)
     parser.add_argument("--server-port", type=int, default=int(os.getenv("PORT", "18183")))
     parser.add_argument("--gpu", type=int, default=0)
+    parser.add_argument("--memory-report", action="store_true", help="Summarize recent memory incidents offline")
     parser.add_argument("--summary", action="store_true")
     args = parser.parse_args()
     if args.summary:
         print(json.dumps(summary(read_tail(args.file, 500)), indent=2))
+        return
+    if args.memory_report:
+        for level in ("pressure", "critical", "oom"):
+            path = args.file.with_suffix("." + level + ".json")
+            if path.exists():
+                report(level, path, json.loads(path.read_text())["samples"])
+        path = args.file.with_suffix(".system.jsonl")
+        report("latest", path, read_tail(path, 10))
         return
     os.umask(0o077)
     args.file.parent.mkdir(parents=True, exist_ok=True)
@@ -155,6 +203,7 @@ def main():
                     system.replace(system.with_suffix(".old"))
                 with system.open("a") as f:
                     print(json.dumps(row), file=f)
+                save_incident(args.file, samples)
             except OSError as err:
                 print("Cannot save system samples", err, flush=True)
             time.sleep(max(.1, 2 - (time.monotonic() - start)))

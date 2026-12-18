@@ -41,3 +41,28 @@ The benchmark alternates cache-disabled and repeated prompts. Check the reported
 ## Retention
 
 The dashboard serves loopback HTTP without authentication. System history uses a sibling .system.jsonl file and one rotated .old file of about 8 MiB each. The in-memory history holds 300 samples. Request logs grow until you move or delete them. The server reopens the file for each record. The viewer and summary read up to the last 500 records within the last MiB. Export downloads the selected request window and recent system samples. Keep logs and exports private since timings and sizes can reveal activity patterns.
+
+## Investigating WSL2 memory pressure
+
+Start the dashboard alongside the server in the same Linux environment. The dashboard samples even when a request never finishes. With the rebuilt server and LLAMA_TELEMETRY_FILE set, the first slot returned by /slots includes a global memory_telemetry object. Its saved state and checkpoint byte counts measure payload sizes. Checkpoints shared by slots and saved states count once. The prompt cache limit is a budget, and a value of -1 means unlimited. These numbers exclude model weights, allocator overhead, workspace and the active KV cache. They can overlap resident and swapped memory.
+
+The collector matches the listening socket to llama-server under /proc. Permissions, isolated PID namespaces or a nonstandard binary name can leave process fields blank. Linux totals cover the guest, including other tasks. No process arguments, prompts or mapped filenames are recorded.
+
+* Compare RSS and its anonymous, file-backed and shared components with saved states and checkpoints. Growth in anonymous RAM alongside growing cache payloads suggests testing a smaller --cache-ram budget. Anonymous memory has other sources, so repeat the workload before attributing growth.
+* Compare swap traffic, file refaults, direct reclaim scans and major faults with tokens per second. PSI some and full measure the percentage of the last ten seconds with at least one or all non-idle tasks stalled on memory. A full swap device alone does not imply active paging.
+* Process read bytes include storage reads outside the expert cache. Compare them with request-level direct reads. Missing GPU samples below 512 MiB available are intentional to avoid launching nvidia-smi under severe pressure.
+
+The dashboard saves up to 61 samples (roughly two minutes) on entry to each alert level. Each file replaces the previous event of the same kind.
+
+| File beside requests.jsonl | Trigger |
+| --- | --- |
+| requests.pressure.json | Below 1024 MiB available or full memory stalls at least 5% |
+| requests.critical.json | Below 512 MiB available and below 256 MiB swap free |
+| requests.oom.json | Linux oom_kill counter increased between samples |
+
+Thresholds are diagnostics. Short spikes can fall between samples, and OOM recording requires the monitor to survive. The counter covers all victims in the guest. Check the kernel log for which process was killed. The offline report shows saved events followed by the last ten system samples.
+
+```bash
+python3 tools/server/telemetry/dashboard.py --file ~/.local/state/llama/requests.jsonl --memory-report
+journalctl -k -b -g 'Out of memory: Killed process'
+```

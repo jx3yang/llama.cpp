@@ -298,6 +298,7 @@
             </div>
         </header>
         <p id="warning" role="status"></p>
+        <p class="warn" id="memoryAlert" role="status"></p>
         <section id="slot"></section>
         <div class="grid" id="metrics"></div>
         <div class="grid two">
@@ -321,6 +322,27 @@
                     <small>Host &amp; device totals</small>
                 </div>
                 <div id="hardware"></div>
+            </section>
+        </div>
+        <div class="grid two">
+            <section>
+                <div class="row">
+                    <h2>Linux memory</h2>
+                    <small id="pressure"></small>
+                </div>
+                <p><span class="mint">● Available</span> &nbsp; <span class="blue">● Server RSS</span>
+                    &nbsp; <span class="warn">● Free swap</span></p>
+                <div class="chart">
+                    <canvas id="memory" aria-label="Memory history in GiB"></canvas>
+                    <div class="tip"></div>
+                </div>
+                <div class="row dim" id="memoryStats"></div>
+                <div id="paging"></div>
+            </section>
+            <section>
+                <div class="row"><h2>Server memory</h2><small id="pid"></small></div>
+                <div id="resident"></div>
+                <p id="coverage"></p>
             </section>
         </div>
         <div class="grid two">
@@ -455,6 +477,42 @@
             };
             c.onmouseleave = () => (tip.style.display = "none");
         }
+        function renderMemory(a, g) {
+            const mib = (v) => unit(v, "MiB"),
+                pair = (x, y) => mib(x) + " / " + mib(y),
+                kill = a.filter((v) => v.new_kills).at(-1),
+                labels = { normal: "Normal", pressure: "Under pressure", critical: "Critical", oom: "OOM kill" };
+            $("pressure").textContent = labels[g.pressure] || "Unavailable";
+            $("pressure").className = g.pressure === "normal" ? "mint" : "warn";
+            $("memoryAlert").textContent = [
+                g.pressure === "critical" ? "Low RAM and swap. Check the local memory trace."
+                    : g.pressure === "pressure" ? "Low available RAM or sustained memory stalls." : "",
+                kill ? "Linux OOM kill detected at " + time(kill.ts * 1000) + ". Check the kernel log for the victim." : "",
+            ].filter(Boolean).join(" ");
+            chart("memory", a.map((v) => [time(v.ts * 1000), v.available, v.rss, v.swap_free]),
+                Math.max(1, ...a.map((v) => Math.max(v.ram_total || 0, v.swap_total || 0))),
+                (v) => v == null ? "—" : unit(v / 1024, "GiB", 1), "Awaiting samples");
+            $("memoryStats").innerHTML = "<span>Available " + mib(g.available) + "</span><span>Free swap " +
+                pair(g.swap_free, g.swap_total) + "</span>";
+            $("paging").innerHTML =
+                line("Memory stalls · some / full (10s)", unit(g.psi_some, "%", 2) + " / " + unit(g.psi_full, "%", 2)) +
+                line("Swap in / out", unit(g.swap_in, "MiB/s", 1) + " / " + unit(g.swap_out, "MiB/s", 1)) +
+                line("File refaults / direct scans", unit(g.refaults_s, "/s") + " / " + unit(g.scanned_s, "/s"));
+            $("pid").textContent = g.pid ? "PID " + g.pid : "Process unavailable";
+            $("resident").innerHTML =
+                line("Resident / peak", pair(g.rss, g.peak)) +
+                line("Anonymous / file-backed", pair(g.anon, g.file)) +
+                line("Shared / swapped", pair(g.shared, g.server_swap)) +
+                line("Reads / major faults", unit(g.server_read_mib_s, "MiB/s", 1) + " / " + unit(g.server_faults_s, "/s", 1)) +
+                line("Saved states · " + num(g.states), unit(g.state_mib, "MiB", 2)) +
+                line("Checkpoints · " + num(g.checkpoints), unit(g.checkpoint_mib, "MiB", 2)) +
+                line("Prompt cache limit", g.cache_mib < 0 ? "Unlimited" : mib(g.cache_mib));
+            $("coverage").textContent = [
+                !g.pid ? "Run the dashboard in the server’s Linux environment for process counters." : "",
+                g.state_mib == null ? "Cache sizes require the instrumented server with telemetry enabled."
+                    : "Cache sizes are logical payloads. They can overlap resident and swapped memory.",
+            ].join(" ");
+        }
         function render() {
             if (!data) return;
             const { summary: s, requests: r, samples: a } = data,
@@ -513,6 +571,7 @@
                 ) +
                 card("Prompt throughput", unit(s.prefill, "t/s", 1), num(s.processed) + " evaluated tokens") +
                 card("Decode throughput", unit(s.decode, "t/s", 2), "Weighted by decode time");
+            renderMemory(a, g);
             $("hardware").innerHTML =
                 line("VRAM", unit(g.vram, "MiB") + " / " + unit(g.capacity, "MiB")) +
                 line("RAM / swap used", unit(g.ram, "MiB") + " / " + unit(g.swap, "MiB")) +
