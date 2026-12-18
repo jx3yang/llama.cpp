@@ -161,6 +161,20 @@
             height: 158px;
             margin: 12px 0 8px;
         }
+        .chart::before {
+            content: "";
+            position: absolute;
+            pointer-events: none;
+            top: 14px;
+            bottom: 22px;
+            left: var(--guide-x, 0);
+            width: 1px;
+            background: #d3e3efaa;
+            visibility: hidden;
+        }
+        .chart.tracking::before {
+            visibility: visible;
+        }
         canvas {
             height: 100%;
             width: 100%;
@@ -422,6 +436,7 @@
                 w = c.clientWidth,
                 h = c.clientHeight,
                 d = devicePixelRatio || 1,
+                plot = c.parentElement,
                 tip = c.nextElementSibling;
             c.width = w * d;
             c.height = h * d;
@@ -430,8 +445,14 @@
             ctx.fillStyle = "#96a9b9";
             const x = (i) => 58 + ((w - 70) * i) / Math.max(1, series.length - 1),
                 y = (v) => h - 22 - ((h - 36) * v) / max;
-            if (!series.length) {
+            const clearHover = () => {
+                plot.classList.remove("tracking");
+                tip.style.display = "none";
+                delete c.dataset.hoverX;
+            };
+            if (!series.length || w <= 70) {
                 ctx.fillText(empty, 0, h / 2);
+                clearHover();
                 c.onmousemove = null;
                 return;
             }
@@ -463,19 +484,21 @@
                 });
                 ctx.stroke();
             });
-            c.onmousemove = (e) => {
-                const i = Math.max(
-                    0,
-                    Math.min(
-                        series.length - 1,
-                        Math.round(((e.offsetX - 58) / (w - 70)) * (series.length - 1)),
-                    ),
-                );
+            const hover = (clientX) => {
+                const offset = clientX - c.getBoundingClientRect().left;
+                if (offset < 58 || offset > w - 12) return clearHover();
+                c.dataset.hoverX = clientX;
+                plot.style.setProperty("--guide-x", offset + "px");
+                plot.classList.add("tracking");
+                const i = Math.round(((offset - 58) / (w - 70)) * (series.length - 1));
                 tip.textContent = series[i].map((v, k) => (k ? format(v) : v)).join(" · ");
                 tip.style.display = "block";
-                tip.style.left = Math.max(0, Math.min(x(i), w - tip.offsetWidth)) + "px";
+                tip.style.left = Math.max(0, Math.min(offset, w - tip.offsetWidth)) + "px";
             };
-            c.onmouseleave = () => (tip.style.display = "none");
+            c.onmousemove = (e) => hover(e.clientX);
+            c.onmouseleave = clearHover;
+            // Refresh the tooltip as new samples arrive under a stationary pointer.
+            if (c.dataset.hoverX !== undefined) hover(Number(c.dataset.hoverX));
         }
         function renderMemory(a, g) {
             const mib = (v) => unit(v, "MiB"),
