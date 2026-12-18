@@ -2086,6 +2086,38 @@ static void test_convert_responses_to_chatcmpl() {
         assert_equals(100, result.at("max_tokens").get<int>());
     }
 
+    // Codex replays namespaced calls on the next turn.
+    {
+        const json input = json::parse(R"({
+            "input": [{"type":"function_call","namespace":"agents","name":"spawn","arguments":"{}","call_id":"c1"}],
+            "tools": [
+                {"type":"namespace","name":"agents","tools":[{"type":"function","name":"spawn","strict":false}]},
+                {"type":"namespace","name":"other","tools":[{"type":"function","name":"spawn"}]},
+                {"type":"function","name":"spawn"}
+            ]
+        })");
+        json aliases;
+        const json result = server_chat_convert_responses_to_chatcmpl(input, &aliases);
+        const json & tools = result.at("tools");
+        assert_equals((size_t) 3, tools.size());
+        assert_equals(std::string("ns_agents___spawn"), tools[0]["function"]["name"].get<std::string>());
+        assert_equals(false, tools[0]["function"]["strict"].get<bool>());
+        assert_equals(std::string("ns_other___spawn"), tools[1]["function"]["name"].get<std::string>());
+        assert_equals(std::string("spawn"), tools[2]["function"]["name"].get<std::string>());
+        assert_equals(std::string("ns_agents___spawn"), result["messages"][0]["tool_calls"][0]["function"]["name"].get<std::string>());
+
+        json events = json::parse(R"([
+            {"data":{"item":{"type":"function_call","name":"ns_agents___spawn"}}},
+            {"data":{"response":{"output":[{"type":"function_call","name":"ns_other___spawn"}]}}},
+            {"output":[{"type":"function_call","name":"ns_unknown___spawn"}]}
+        ])");
+        server_chat_restore_namespaces(events, aliases);
+        assert_equals(std::string("agents"), events[0]["data"]["item"]["namespace"].get<std::string>());
+        assert_equals(std::string("spawn"), events[0]["data"]["item"]["name"].get<std::string>());
+        assert_equals(std::string("other"), events[1]["data"]["response"]["output"][0]["namespace"].get<std::string>());
+        assert_equals(false, events[2]["output"][0].contains("namespace"));
+    }
+
     // Test mixed Responses tools: convert only function tools
     {
         json input = json::parse(R"({

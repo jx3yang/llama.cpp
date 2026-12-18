@@ -1,35 +1,114 @@
 #include "server-chat.h"
 #include "server-common.h"
 
+#include <cstdlib>
+#include <set>
 #include <sstream>
 
-json server_chat_convert_responses_tools(const json & tools) {
+static std::string responses_tool_name(const std::string & ns, const std::string & name) {
+    return ns.empty() ? name : "ns_" + ns + "___" + name;
+}
+
+// Restore only aliases declared by this request, including SSE item and completed events.
+void server_chat_restore_namespaces(json & value, const json & aliases) {
+    if (aliases.empty()) {
+        return;
+    }
+    if (value.is_array()) {
+        for (auto & item : value) {
+            server_chat_restore_namespaces(item, aliases);
+        }
+    } else if (value.is_object()) {
+        if (value.value("type", "") == "function_call" && value.contains("name")) {
+            const auto name = value.at("name").get<std::string>();
+            if (aliases.contains(name)) {
+                value["name"] = aliases.at(name).at("name");
+                value["namespace"] = aliases.at(name).at("namespace");
+            }
+        } else {
+            for (const char * key : {"data", "item", "response", "output"}) {
+                if (value.contains(key)) {
+                    server_chat_restore_namespaces(value[key], aliases);
+                }
+            }
+        }
+    }
+}
+
+json server_chat_convert_responses_tools(const json & tools, json * aliases) {
     if (!tools.is_array()) {
         throw std::invalid_argument("'tools' must be an array of objects");
     }
     json chatcmpl_tools = json::array();
-    for (json resp_tool : tools) {
-        json chatcmpl_tool;
 
+    const char * policy = std::getenv("LLAMA_RESPONSES_NAMESPACES");
+    std::set<std::string> allowed;
+    if (policy) {
+        std::istringstream list(policy);
+        for (std::string name; std::getline(list, name, ','); ) {
+            allowed.insert(name);
+        }
+    }
+
+    std::set<std::string> names;
+    auto add_tool = [&](json fn_tool, const std::string & ns) {
+        fn_tool.erase("type");
+        if (!fn_tool.contains("strict")) {
+            fn_tool["strict"] = true;
+        }
+        if (!ns.empty()) {
+            if (!fn_tool.contains("name") || !fn_tool.at("name").is_string()) {
+                SRV_WRN("namespaced tool in namespace '%s' missing 'name' skipped\n", ns.c_str());
+                return;
+            }
+            const auto name = fn_tool.at("name").get<std::string>();
+            const auto alias = responses_tool_name(ns, name);
+            fn_tool["name"] = alias;
+            if (aliases) {
+                (*aliases)[alias] = json {{"namespace", ns}, {"name", name}};
+            }
+        }
+        if (!names.insert(fn_tool.at("name").get<std::string>()).second) {
+            throw std::invalid_argument("duplicate Responses tool name after namespace conversion");
+        }
+        chatcmpl_tools.push_back(json {
+            {"type",     "function"},
+            {"function", fn_tool},
+        });
+    };
+
+    for (json resp_tool : tools) {
         const std::string type = json_value(resp_tool, "type", std::string());
-        if (type != "function") {
+        if (type == "function") {
+            add_tool(std::move(resp_tool), "");
+        } else if (type == "namespace" && aliases) {
+            const std::string ns = json_value(resp_tool, "name", std::string());
+            if (policy && !allowed.count(ns)) {
+                continue;
+            }
+            if (ns.empty() || !resp_tool.contains("tools") || !resp_tool.at("tools").is_array()) {
+                // Namespace without a name or tools array carries no functions;
+                // skip it like other non-function Responses tools.
+                SRV_WRN("unsupported Responses tool type 'namespace' (namespace '%s') without 'name' or 'tools' array skipped\n", ns.c_str());
+                continue;
+            }
+            for (json inner_tool : resp_tool.at("tools")) {
+                const std::string inner_type = json_value(inner_tool, "type", std::string());
+                if (inner_type != "function") {
+                    SRV_WRN("unsupported Responses tool type '%s' in namespace '%s' skipped\n", inner_type.c_str(), ns.c_str());
+                    continue;
+                }
+                add_tool(std::move(inner_tool), ns);
+            }
+        } else {
             // Non-function Responses tools have no Chat Completions equivalent.
             SRV_WRN("unsupported Responses tool type '%s' skipped\n", type.c_str());
-            continue;
         }
-        resp_tool.erase("type");
-        chatcmpl_tool["type"] = "function";
-
-        if (!resp_tool.contains("strict")) {
-            resp_tool["strict"] = true;
-        }
-        chatcmpl_tool["function"] = resp_tool;
-        chatcmpl_tools.push_back(chatcmpl_tool);
     }
     return chatcmpl_tools;
 }
 
-json server_chat_convert_responses_to_chatcmpl(const json & response_body) {
+json server_chat_convert_responses_to_chatcmpl(const json & response_body, json * aliases) {
     if (!response_body.contains("input")) {
         throw std::invalid_argument("'input' is required");
     }
@@ -196,7 +275,7 @@ json server_chat_convert_responses_to_chatcmpl(const json & response_body) {
                 json tool_call = {
                     {"function", json {
                         {"arguments", item.at("arguments")},
-                        {"name",      item.at("name")},
+                        {"name",      responses_tool_name(json_value(item, "namespace", std::string()), item.at("name").get<std::string>())},
                     }},
                     {"id",   item.at("call_id")},
                     {"type", "function"},
@@ -289,8 +368,12 @@ json server_chat_convert_responses_to_chatcmpl(const json & response_body) {
 
     chatcmpl_body["messages"] = chatcmpl_messages;
 
+    json local_aliases;
+    if (!aliases) {
+        aliases = &local_aliases;
+    }
     if (response_body.contains("tools")) {
-        const json chatcmpl_tools = server_chat_convert_responses_tools(response_body.at("tools"));
+        const json chatcmpl_tools = server_chat_convert_responses_tools(response_body.at("tools"), aliases);
         chatcmpl_body.erase("tools");
         if (!chatcmpl_tools.empty()) {
             chatcmpl_body["tools"] = chatcmpl_tools;
