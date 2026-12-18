@@ -546,7 +546,7 @@
             $("live").textContent = paused
                 ? "Paused"
                 : !g.slots
-                  ? "Server unavailable"
+                  ? "Slot data unavailable"
                   : busy.length
                     ? slot.generated
                         ? "● Decoding"
@@ -584,7 +584,7 @@
                   " generated" +
                   (slot.busy ? " · " + unit(slot.tps, "t/s live", 1) : "") +
                   "</p>"
-                : "Waiting for llama.cpp /slots";
+                : "Waiting for /telemetry/slots · Use the updated fork with slots enabled";
             $("metrics").innerHTML =
                 card("First token · p50", ms(s.ttft), "p95 " + ms(s.p95)) +
                 card(

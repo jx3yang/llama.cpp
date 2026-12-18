@@ -101,7 +101,7 @@ def slot_metrics(slot, previous, elapsed):
     return item
 
 
-def sample(previous, port, device):
+def sample(previous, port, device, poll_slots=True):
     row = dict(schema=1)
     try:
         row.update(linux(port))
@@ -120,8 +120,12 @@ def sample(previous, port, device):
                        read_mib_s=max(0, row["reads"] - previous["reads"]) / dt / 1024,
                        major_faults_s=max(0, row["faults"] - previous["faults"]) / dt)
     row["pressure"] = memory_trace.pressure(row)
+    if not poll_slots:
+        row["slots"] = None
+        return row
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/slots", timeout=1) as response:
+        # /slots posts a high-priority inference task. Never use it for monitoring.
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/telemetry/slots", timeout=1) as response:
             slots = json.load(response)
         if slots:
             row.update(memory_trace.cache_metrics(slots[0]))
@@ -131,6 +135,10 @@ def sample(previous, port, device):
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         row["slots"] = None
     return row
+
+
+def poll_delay(slots, previous_delay):
+    return 0 if slots is not None else min(30, max(4, previous_delay * 2))
 
 
 def save_incident(path, history):
@@ -192,9 +200,14 @@ def main():
 
     def monitor():
         prev = None
+        retry_at = delay = 0
         while True:
             start = time.monotonic()
-            row = sample(prev, args.server_port, args.gpu)
+            poll = start >= retry_at
+            row = sample(prev, args.server_port, args.gpu, poll_slots=poll)
+            if poll:
+                delay = poll_delay(row["slots"], delay)
+                retry_at = start + delay
             prev = row
             with lock:
                 samples.append(row)

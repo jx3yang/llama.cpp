@@ -84,6 +84,7 @@ def test_server_slots():
     res = server.make_request("GET", "/slots")
     assert res.status_code == 501 # ERROR_TYPE_NOT_SUPPORTED
     assert "error" in res.body
+    assert server.make_request("GET", "/telemetry/slots").status_code == 501
     server.stop()
 
     # with slots endpoint enabled, this should return slots info
@@ -96,6 +97,14 @@ def test_server_slots():
     assert server.n_ctx is not None and server.n_slots is not None
     assert res.body[0]["n_ctx"] == server.n_ctx / server.n_slots
     assert "params" not in res.body[0]
+
+    snapshot = server.make_request("GET", "/telemetry/slots")
+    assert snapshot.status_code == 200
+    assert len(snapshot.body) == server.n_slots
+    for slot in snapshot.body:
+        assert slot["n_ctx"] == server.n_ctx / server.n_slots
+        assert not slot["is_processing"]
+        assert not {"prompt", "params", "generated"}.intersection(slot)
 
 
 def test_load_split_model():

@@ -2,11 +2,28 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from dashboard import read_tail, slot_metrics, summary
+from dashboard import poll_delay, read_tail, sample, slot_metrics, summary
 
 
 class DashboardTest(unittest.TestCase):
+    @patch("dashboard.gpu", return_value={})
+    @patch("dashboard.linux", return_value={})
+    @patch("dashboard.urllib.request.urlopen", side_effect=TimeoutError)
+    def test_snapshot_timeout(self, get, linux, gpu):
+        row = sample(None, 12345, 0)
+        self.assertIsNone(row["slots"])
+        delay = poll_delay(row["slots"], 0)
+        self.assertEqual(delay, 4)
+        self.assertEqual(poll_delay(None, delay), 8)
+        self.assertEqual(poll_delay(None, 16), 30)
+        self.assertEqual(poll_delay([{"id": 0}], 30), 0)
+        skipped = sample(row, 12345, 0, poll_slots=False)
+        self.assertIsNone(skipped["slots"])
+        get.assert_called_once_with("http://127.0.0.1:12345/telemetry/slots", timeout=1)
+        self.assertEqual(linux.call_count, 2)
+
     def test_tail(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "test.jsonl"

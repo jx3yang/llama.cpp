@@ -1219,6 +1219,11 @@ public:
         }
     }
 
+    json get_slot_snapshot() {
+        std::lock_guard<std::mutex> lock(snapshot_mutex);
+        return slot_snapshot;
+    }
+
     server_metrics get_metrics() const {
         return metrics;
     }
@@ -1382,6 +1387,71 @@ private:
         return true;
     }
 
+    void add_memory_telemetry(json & slots_data) const {
+        // Report global payload sizes once. Slots and saved prompts can share checkpoints.
+        if (server_slot::telemetry_path() && !slots_data.empty()) {
+            std::unordered_set<const common_prompt_checkpoint *> seen;
+            size_t checkpoint_bytes = 0;
+            const auto count_checkpoints = [&](const server_prompt & prompt) {
+                for (const auto & ckpt : prompt.checkpoints) {
+                    if (seen.insert(ckpt.get()).second) {
+                        checkpoint_bytes += ckpt->size();
+                    }
+                }
+            };
+            for (const auto & slot : slots) {
+                count_checkpoints(slot.prompt);
+            }
+            size_t state_bytes = 0;
+            if (prompt_cache) {
+                for (const auto & state : prompt_cache->states) {
+                    state_bytes += state.data.size();
+                    count_checkpoints(state.prompt);
+                }
+            }
+            slots_data.front()["memory_telemetry"] = {
+                {"state_bytes", state_bytes},
+                {"states", prompt_cache ? prompt_cache->states.size() : 0},
+                {"cache_mib", params_base.cache_ram_mib},
+                {"checkpoint_bytes", checkpoint_bytes},
+                {"checkpoints", seen.size()},
+            };
+        }
+    }
+
+    // Only the inference thread reads slots. HTTP workers copy the latest numeric snapshot.
+    std::mutex snapshot_mutex;
+    json slot_snapshot = json::array();
+    int64_t next_snapshot_us = 0;
+
+    void publish_slots(bool force) {
+        if (!params_base.endpoint_slots) {
+            return;
+        }
+        const int64_t now = ggml_time_us();
+        if (!force && now < next_snapshot_us) {
+            return;
+        }
+        next_snapshot_us = now + 250000;
+        json snapshot = json::array();
+        for (const auto & slot : slots) {
+            json item = {
+                {"id", slot.id}, {"n_ctx", slot.n_ctx}, {"is_processing", slot.is_processing()},
+                {"n_prompt_tokens", slot.prompt.tokens.size()},
+                {"n_prompt_tokens_processed", slot.stats.n_prompt_processed},
+                {"n_prompt_tokens_cache", slot.stats.n_prompt_cached},
+                {"next_token", json::array({json{{"n_decoded", slot.stats.n_gen}}})},
+            };
+            if (slot.task) {
+                item["id_task"] = slot.task->id;
+            }
+            snapshot.push_back(std::move(item));
+        }
+        add_memory_telemetry(snapshot);
+        std::lock_guard<std::mutex> lock(snapshot_mutex);
+        slot_snapshot = std::move(snapshot);
+    }
+
     // load the model and initialize llama_context
     // this may also be called to resume from sleeping state
     bool load_model(common_params & params) {
@@ -1489,6 +1559,16 @@ private:
             params_base.load_progress_callback_user_data = &load_progress_text;
         }
 
+        const char * cache_env = std::getenv("LLAMA_REQUIRE_MOE_CACHE");
+        const bool require_cache = cache_env && std::string(cache_env) == "1";
+        if (require_cache) {
+            // The fitter clears moe_cache_fit, so common_init will not measure a second time.
+            common_moe_cache_fit(params_base);
+            if (!params_base.moe_cache_size) {
+                SRV_ERR("%s", "No MoE cache budget. Reduce context, use -ctk q8_0 -ctv q8_0, or set LLAMA_REQUIRE_MOE_CACHE=0 to allow uncached execution.\n");
+                return false;
+            }
+        }
         llama_init = common_init_from_params(params_base);
 
         model_tgt = llama_init->model();
@@ -1504,6 +1584,10 @@ private:
             return false;
         }
 
+        if (require_cache && !llama_get_moe_counters(ctx_tgt).enabled) {
+            SRV_ERR("%s", "MoE cache was requested but is inactive. Check expert placement and GPU memory.\n");
+            return false;
+        }
         vocab = llama_model_get_vocab(model_tgt);
 
         is_enc_dec = llama_model_has_encoder(model_tgt) && llama_model_has_decoder(model_tgt);
@@ -1899,6 +1983,8 @@ private:
         GGML_ASSERT(model_tgt != nullptr);
 
         GGML_ASSERT(!sleeping);
+
+        publish_slots(true);
 
         // wiring up server queues
         queue_tasks.on_new_task([this](server_task && task, bool is_yielding) {
@@ -3543,35 +3629,7 @@ private:
 
                         slots_data.push_back(slot.to_json(slots_debug == 0));
                     }
-                    // Report global payload sizes once. Slots and saved prompts can share checkpoints.
-                    if (server_slot::telemetry_path() && !slots_data.empty()) {
-                        std::unordered_set<const common_prompt_checkpoint *> seen;
-                        size_t checkpoint_bytes = 0;
-                        const auto count_checkpoints = [&](const server_prompt & prompt) {
-                            for (const auto & ckpt : prompt.checkpoints) {
-                                if (seen.insert(ckpt.get()).second) {
-                                    checkpoint_bytes += ckpt->size();
-                                }
-                            }
-                        };
-                        for (const auto & slot : slots) {
-                            count_checkpoints(slot.prompt);
-                        }
-                        size_t state_bytes = 0;
-                        if (prompt_cache) {
-                            for (const auto & state : prompt_cache->states) {
-                                state_bytes += state.data.size();
-                                count_checkpoints(state.prompt);
-                            }
-                        }
-                        slots_data.front()["memory_telemetry"] = {
-                            {"state_bytes", state_bytes},
-                            {"states", prompt_cache ? prompt_cache->states.size() : 0},
-                            {"cache_mib", params_base.cache_ram_mib},
-                            {"checkpoint_bytes", checkpoint_bytes},
-                            {"checkpoints", seen.size()},
-                        };
-                    }
+                    add_memory_telemetry(slots_data);
                     SRV_DBG("n_idle_slots = %d\n", n_idle_slots);
 
                     auto res = std::make_unique<server_task_result_slots>();
@@ -3942,6 +4000,7 @@ private:
                 }
             }
 
+            publish_slots(all_idle);
             if (all_idle) {
                 SRV_TRC("%s", "all slots are idle\n");
 
@@ -6229,6 +6288,16 @@ void server_routes::init_routes() {
             res->data = res_task->to_metrics();
         }
 
+        return res;
+    };
+
+    this->get_slot_snapshot = [this](const server_http_req &) {
+        auto res = create_response(true);
+        if (!params.endpoint_slots) {
+            res->error(format_error_response("Slot monitoring is disabled", ERROR_TYPE_NOT_SUPPORTED));
+            return res;
+        }
+        res->ok(ctx_server.get_slot_snapshot());
         return res;
     };
 

@@ -15,7 +15,7 @@ From the same checkout in a second shell, start the monitor and open http://127.
 python3 tools/server/telemetry/dashboard.py --file ~/.local/state/llama/requests.jsonl
 ```
 
-Use --gpu to select a physical NVIDIA device index, --server-port for the inference endpoint, and --port for the dashboard. The dashboard connects to the local /slots endpoint. It also works with an older server for live metrics only. Missing counters appear as dashes. Pause freezes the display while sampling continues. Closing the browser does not stop the collector. Stop it with Ctrl+C.
+Use --gpu to select a physical NVIDIA device index, --server-port for the inference endpoint, and --port for the dashboard. The dashboard reads /telemetry/slots, a numeric snapshot published by the inference thread up to four times a second and on idle transitions. Reading it does not enqueue work or wake a sleeping model. During a long decode step the snapshot can lag. After failed polls the dashboard retries after 4, 8, 16 and then 30 seconds while continuing system measurements. Older servers without this route still support hardware monitoring and file-based request history. Rebuild and restart the fork for live slots. Missing counters appear as dashes. Pause freezes the display while sampling continues. Closing the browser does not stop the collector. Stop it with Ctrl+C.
 
 ## What gets measured
 
@@ -44,7 +44,7 @@ The dashboard serves loopback HTTP without authentication. System history uses a
 
 ## Investigating WSL2 memory pressure
 
-Start the dashboard alongside the server in the same Linux environment. The dashboard samples even when a request never finishes. With the rebuilt server and LLAMA_TELEMETRY_FILE set, the first slot returned by /slots includes a global memory_telemetry object. Its saved state and checkpoint byte counts measure payload sizes. Checkpoints shared by slots and saved states count once. The prompt cache limit is a budget, and a value of -1 means unlimited. These numbers exclude model weights, allocator overhead, workspace and the active KV cache. They can overlap resident and swapped memory.
+Start the dashboard alongside the server in the same Linux environment. The dashboard samples even when a request never finishes. With the rebuilt server and LLAMA_TELEMETRY_FILE set, the first slot returned by /telemetry/slots and /slots includes a global memory_telemetry object. Its saved state and checkpoint byte counts measure payload sizes. Checkpoints shared by slots and saved states count once. The prompt cache limit is a budget, and a value of -1 means unlimited. These numbers exclude model weights, allocator overhead, workspace and the active KV cache. They can overlap resident and swapped memory.
 
 The collector matches the listening socket to llama-server under /proc. Permissions, isolated PID namespaces or a nonstandard binary name can leave process fields blank. Linux totals cover the guest, including other tasks. No process arguments, prompts or mapped filenames are recorded.
 
