@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="en">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Inference monitor · llama.cpp</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            --bg: #0b1015;
+            --panel: #111920;
+            --line: #25313b;
+            --sub: #99afbe;
+            --ink: #ecf3f6;
+            --mint: #60e1ba;
+            --blue: #77b8ff;
+            --gold: #ffbc76;
+        }
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            background: var(--bg);
+            color: var(--ink);
+            font:
+                14px/1.5 system-ui,
+                sans-serif;
+            margin: 0;
+        }
+        main {
+            width: min(1400px, 95%);
+            margin: 24px auto 50px;
+        }
+        header,
+        .row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        header {
+            padding-bottom: 22px;
+        }
+        h1,
+        h2,
+        p {
+            margin: 0;
+        }
+        h1 {
+            font-size: 24px;
+            letter-spacing: -0.7px;
+        }
+        h2 {
+            font-size: 15px;
+            font-weight: 600;
+        }
+        small,
+        p,
+        .dim {
+            color: var(--sub);
+            font-size: 12px;
+        }
+        small {
+            display: block;
+        }
+        b,
+        td,
+        select,
+        button,
+        .mono {
+            font-family: ui-monospace, Consolas, monospace;
+            font-variant-numeric: tabular-nums;
+        }
+        b {
+            font-weight: 500;
+        }
+        strong {
+            font-size: clamp(21px, 2vw, 30px);
+            font-weight: 560;
+            letter-spacing: -1px;
+            font-variant-numeric: tabular-nums;
+        }
+        select,
+        button {
+            background: #16212a;
+            border: 1px solid #344451;
+            color: var(--ink);
+            padding: 8px 11px;
+            border-radius: 7px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        button:hover,
+        select:hover {
+            border-color: var(--mint);
+        }
+        .brand {
+            color: var(--mint);
+            font: bold 11px monospace;
+            letter-spacing: 2px;
+        }
+        #live {
+            font-size: 12px;
+            color: var(--mint);
+        }
+        .grid {
+            display: grid;
+            gap: 12px;
+            margin: 12px 0;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+        article,
+        section {
+            border: 1px solid var(--line);
+            background: var(--panel);
+            padding: 17px 19px;
+            border-radius: 12px;
+            min-width: 0;
+        }
+        article small {
+            font-size: 13px;
+        }
+        article p {
+            margin-top: 4px;
+        }
+        article strong {
+            display: block;
+            margin-top: 5px;
+        }
+        .two {
+            grid-template-columns: 1.45fr 1fr;
+        }
+        .three {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+        #slot {
+            background: #101f22;
+            border-color: #25463f;
+        }
+        progress {
+            display: block;
+            background: var(--line);
+            width: 100%;
+            height: 6px;
+            border: 0;
+            border-radius: 5px;
+            overflow: hidden;
+            margin: 10px 0 6px;
+        }
+        progress::-webkit-progress-bar {
+            background: var(--line);
+        }
+        progress::-webkit-progress-value {
+            background: var(--mint);
+        }
+        progress::-moz-progress-bar {
+            background: var(--mint);
+        }
+        .chart {
+            position: relative;
+            height: 158px;
+            margin: 12px 0 8px;
+        }
+        canvas {
+            height: 100%;
+            width: 100%;
+            display: block;
+        }
+        .tip {
+            position: absolute;
+            pointer-events: none;
+            display: none;
+            background: #050b10;
+            border: 1px solid #41515d;
+            border-radius: 5px;
+            padding: 6px 10px;
+            font: 12px monospace;
+            top: 0;
+        }
+        .mint {
+            color: var(--mint);
+        }
+        .blue {
+            color: var(--blue);
+        }
+        .warn {
+            color: var(--gold);
+        }
+        .line {
+            padding: 9px 0;
+            border-bottom: 1px solid var(--line);
+            font-size: 13px;
+        }
+        .line:last-child {
+            border: none;
+            padding-bottom: 0;
+        }
+        .scroll {
+            overflow: auto;
+            max-height: 380px;
+        }
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            font-size: 12px;
+            white-space: nowrap;
+            text-align: right;
+        }
+        th,
+        td {
+            padding: 10px;
+            border-bottom: 1px solid var(--line);
+        }
+        th {
+            background: var(--panel);
+            position: sticky;
+            top: 0;
+            color: var(--sub);
+            font-weight: 500;
+        }
+        td:first-child,
+        th:first-child {
+            text-align: left;
+        }
+        tbody tr:hover {
+            background: #19252f;
+        }
+        #warning {
+            color: var(--gold);
+            margin-bottom: 10px;
+        }
+        #warning:empty {
+            display: none;
+        }
+        footer {
+            margin-top: 16px;
+        }
+        #patterns {
+            margin-top: 8px;
+        }
+        .bar {
+            display: grid;
+            grid-template-columns: 80px 1fr 35px;
+            gap: 8px;
+            align-items: center;
+            padding: 5px 0;
+            font-size: 12px;
+        }
+        .bar i {
+            display: block;
+            height: 9px;
+            background: var(--blue);
+            border-radius: 3px;
+        }
+        @media (max-width: 900px) {
+            .grid {
+                grid-template-columns: 1fr 1fr;
+            }
+            .two,
+            .three {
+                grid-template-columns: 1fr;
+            }
+            main {
+                margin-top: 12px;
+            }
+        }
+        @media (max-width: 520px) {
+            article,
+            section {
+                padding: 12px;
+            }
+            .grid {
+                gap: 7px;
+            }
+            h1 {
+                font-size: 20px;
+            }
+            small,
+            article small,
+            p {
+                font-size: 11px;
+            }
+        }
+    </style>
+    <main>
+        <header>
+            <div>
+                <div class="brand">LLAMA.CPP / LOCAL</div>
+                <h1>Inference monitor</h1>
+            </div>
+            <div class="row">
+                <span id="live">Connecting…</span
+                ><select aria-label="Request window" id="window">
+                    <option value="50">Last 50 requests</option>
+                    <option value="100">Last 100 requests</option>
+                    <option value="500">Last 500 requests</option></select
+                ><button id="pause">Pause</button><button id="export">Export JSON</button>
+            </div>
+        </header>
+        <p id="warning" role="status"></p>
+        <section id="slot"></section>
+        <div class="grid" id="metrics"></div>
+        <div class="grid two">
+            <section>
+                <div class="row">
+                    <h2>System activity</h2>
+                    <p>
+                        <span class="mint">● GPU</span> &nbsp; <span class="blue">● CPU</span> &nbsp;
+                        <span class="warn">● VRAM</span>
+                    </p>
+                </div>
+                <div class="chart">
+                    <canvas id="system" aria-label="System utilization history"></canvas>
+                    <div class="tip"></div>
+                </div>
+                <div class="row dim" id="systemStats"></div>
+            </section>
+            <section>
+                <div class="row">
+                    <h2>Hardware</h2>
+                    <small>Host &amp; device totals</small>
+                </div>
+                <div id="hardware"></div>
+            </section>
+        </div>
+        <div class="grid two">
+            <section>
+                <div class="row">
+                    <h2>Request latency</h2>
+                    <p><span class="mint">● First token</span> &nbsp; <span class="blue">● Total</span></p>
+                </div>
+                <div class="chart">
+                    <canvas id="latency" aria-label="Request latency history"></canvas>
+                    <div class="tip"></div>
+                </div>
+                <div class="row dim" id="latencyStats"></div>
+            </section>
+            <section>
+                <div class="row">
+                    <h2>Prompt size</h2>
+                    <small>Tokens per request</small>
+                </div>
+                <div id="patterns"></div>
+            </section>
+        </div>
+        <div class="grid three" id="cache"></div>
+        <section>
+            <div class="row">
+                <h2>Recent requests</h2>
+                <select aria-label="Filter requests" id="filter">
+                    <option value="">All outcomes</option>
+                    <option>context</option>
+                    <option>interrupted</option>
+                    <option>tokens</option>
+                    <option>eos</option>
+                    <option>word</option>
+                </select>
+            </div>
+            <div class="scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Time</th>
+                            <th>Task</th>
+                            <th>Input</th>
+                            <th>Reused</th>
+                            <th>Output</th>
+                            <th>Queue</th>
+                            <th>First token</th>
+                            <th>Total</th>
+                            <th>Decode t/s</th>
+                            <th>Stop</th>
+                        </tr>
+                    </thead>
+                    <tbody id="rows"></tbody>
+                </table>
+            </div>
+        </section>
+        <footer class="row">
+            <p>Local only · system samples every 2 s · hover charts for values</p>
+            <small id="stamp"></small>
+        </footer>
+    </main>
+    <script>
+        const $ = (s) => document.getElementById(s),
+            num = (v, d = 0) => (v == null ? "—" : v.toLocaleString("en-US", { maximumFractionDigits: d })),
+            unit = (v, u, d = 0) => (v == null ? "—" : num(v, d) + " " + u),
+            ms = (v) => (v == null ? "—" : v < 1000 ? unit(v, "ms", 1) : unit(v / 1000, "s", 2)),
+            pct = (v, t) => (t && v != null ? num((v * 100) / t, 1) + "%" : "—"),
+            time = (v) => new Date(v).toLocaleTimeString("en-GB"),
+            line = (k, v) => '<div class="row line"><span class="dim">' + k + "</span><b>" + v + "</b></div>",
+            card = (k, v, p) =>
+                "<article><small>" + k + "</small><strong>" + v + "</strong><p>" + p + "</p></article>";
+        let data,
+            paused = false,
+            active = false;
+        function chart(id, series, max, format, empty) {
+            const c = $(id),
+                ctx = c.getContext("2d"),
+                w = c.clientWidth,
+                h = c.clientHeight,
+                d = devicePixelRatio || 1,
+                tip = c.nextElementSibling;
+            c.width = w * d;
+            c.height = h * d;
+            ctx.scale(d, d);
+            ctx.font = "11px monospace";
+            ctx.fillStyle = "#96a9b9";
+            const x = (i) => 58 + ((w - 70) * i) / Math.max(1, series.length - 1),
+                y = (v) => h - 22 - ((h - 36) * v) / max;
+            if (!series.length) {
+                ctx.fillText(empty, 0, h / 2);
+                c.onmousemove = null;
+                return;
+            }
+            for (let i = 0; i <= 2; i++) {
+                let v = (max * i) / 2;
+                ctx.fillText(format(v), 0, y(v) + 3);
+                ctx.fillStyle = "#28343d";
+                ctx.fillRect(58, y(v), w - 64, 1);
+                ctx.fillStyle = "#96a9b9";
+            }
+            ctx.fillText(series[0][0], 58, h - 3);
+            if (series.length > 1) ctx.fillText(series.at(-1)[0], w - 62, h - 3);
+            ["#60e1ba", "#77b8ff", "#ffbc76"].forEach((color, j) => {
+                ctx.beginPath();
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = color;
+                ctx.fillStyle = color;
+                let gap = true;
+                series.forEach((r, i) => {
+                    let v = r[j + 1];
+                    if (v == null) {
+                        gap = true;
+                        return;
+                    }
+                    if (gap) ctx.moveTo(x(i), y(v));
+                    else ctx.lineTo(x(i), y(v));
+                    gap = false;
+                    if (series.length < 60 || i === series.length - 1) ctx.fillRect(x(i) - 2, y(v) - 2, 4, 4);
+                });
+                ctx.stroke();
+            });
+            c.onmousemove = (e) => {
+                const i = Math.max(
+                    0,
+                    Math.min(
+                        series.length - 1,
+                        Math.round(((e.offsetX - 58) / (w - 70)) * (series.length - 1)),
+                    ),
+                );
+                tip.textContent = series[i].map((v, k) => (k ? format(v) : v)).join(" · ");
+                tip.style.display = "block";
+                tip.style.left = Math.max(0, Math.min(x(i), w - tip.offsetWidth)) + "px";
+            };
+            c.onmouseleave = () => (tip.style.display = "none");
+        }
+        function render() {
+            if (!data) return;
+            const { summary: s, requests: r, samples: a } = data,
+                g = a.at(-1) || {},
+                slots = g.slots || [],
+                busy = slots.filter((x) => x.busy),
+                slot = busy[0] || slots[0];
+            $("live").textContent = paused
+                ? "Paused"
+                : !g.slots
+                  ? "Server unavailable"
+                  : busy.length
+                    ? slot.generated
+                        ? "● Decoding"
+                        : "● Prefilling"
+                    : "● Idle";
+            $("stamp").textContent = g.ts ? "Sampled " + time(g.ts * 1000) : "Waiting for samples";
+            $("warning").textContent = !r.length
+                ? "No request records yet. Enable telemetry and complete a request."
+                : r.some((v) => v.stop === "context")
+                  ? "Context limit reached in this window. Inspect the context outcomes below."
+                  : "";
+            $("slot").innerHTML = slot
+                ? '<div class="row"><h2>' +
+                  busy.length +
+                  " of " +
+                  slots.length +
+                  " slots active</h2><b>" +
+                  num(slot.used) +
+                  " / " +
+                  num(slot.context) +
+                  " tokens · " +
+                  pct(slot.used, slot.context) +
+                  '</b></div><progress max="' +
+                  slot.context +
+                  '" value="' +
+                  slot.used +
+                  '"></progress><p>Slot ' +
+                  slot.id +
+                  " · " +
+                  (slot.busy ? "Current" : "Last") +
+                  " request · " +
+                  num(slot.cached) +
+                  " reused · " +
+                  num(slot.generated) +
+                  " generated" +
+                  (slot.busy ? " · " + unit(slot.tps, "t/s live", 1) : "") +
+                  "</p>"
+                : "Waiting for llama.cpp /slots";
+            $("metrics").innerHTML =
+                card("First token · p50", ms(s.ttft), "p95 " + ms(s.p95)) +
+                card(
+                    "Server time · p95",
+                    ms(s.latency),
+                    num(s.count) + " timed · " + s.discarded + " excluded",
+                ) +
+                card("Prompt throughput", unit(s.prefill, "t/s", 1), num(s.processed) + " evaluated tokens") +
+                card("Decode throughput", unit(s.decode, "t/s", 2), "Weighted by decode time");
+            $("hardware").innerHTML =
+                line("VRAM", unit(g.vram, "MiB") + " / " + unit(g.capacity, "MiB")) +
+                line("RAM / swap used", unit(g.ram, "MiB") + " / " + unit(g.swap, "MiB")) +
+                line("Power / temperature", unit(g.watts, "W", 1) + " / " + unit(g.temp, "°C")) +
+                line("SM clock / memory activity", unit(g.clock, "MHz") + " / " + unit(g.bus, "%")) +
+                line(
+                    "Host reads / major faults",
+                    unit(g.read_mib_s, "MiB/s", 1) + " / " + unit(g.major_faults_s, "/s", 1),
+                );
+            chart(
+                "system",
+                a.map((v) => [
+                    time(v.ts * 1000),
+                    v.gpu,
+                    v.cpu,
+                    v.capacity && v.vram != null ? (v.vram / v.capacity) * 100 : null,
+                ]),
+                100,
+                (v) => unit(v, "%"),
+                "Awaiting samples",
+            );
+            $("systemStats").innerHTML =
+                "<span>GPU " +
+                unit(g.gpu, "%") +
+                "</span><span>CPU " +
+                unit(g.cpu, "%", 1) +
+                "</span><span>VRAM " +
+                pct(g.vram, g.capacity) +
+                "</span>";
+            chart(
+                "latency",
+                r.map((v) => [time(v.end_ms), v.ttft_ms, v.total_ms]),
+                Math.max(1, ...r.map((v) => v.total_ms)),
+                ms,
+                "Awaiting requests",
+            );
+            $("latencyStats").innerHTML =
+                "<span>Latest queue " +
+                ms(r.at(-1)?.queue_ms) +
+                "</span><span>Latest total " +
+                ms(r.at(-1)?.total_ms) +
+                "</span>";
+            const bins = [0, 1024, 4096, 16384, 32768, 65536, Infinity];
+            $("patterns").innerHTML = ["<1K", "1–4K", "4–16K", "16–32K", "32–64K", "≥64K"]
+                .map((label, i) => {
+                    let n = r.filter((v) => v.prompt >= bins[i] && v.prompt < bins[i + 1]).length;
+                    return (
+                        '<div class="bar"><span>' +
+                        label +
+                        '</span><i style="width:' +
+                        (100 * n) / Math.max(1, r.length) +
+                        '%"></i><b>' +
+                        n +
+                        "</b></div>"
+                    );
+                })
+                .join("");
+            $("cache").innerHTML =
+                '<section><h2>Prompt reuse</h2><strong class="mint">' +
+                pct(s.cached, s.cached + s.processed) +
+                "</strong>" +
+                line("Cached tokens", num(s.cached)) +
+                line("Processed tokens", num(s.processed)) +
+                "</section>" +
+                ["prefill", "decode"]
+                    .map((k) => {
+                        const v = s.moe?.[k];
+                        return (
+                            "<section><h2>Expert cache · " +
+                            k +
+                            "</h2>" +
+                            (v
+                                ? '<strong class="blue">' +
+                                  pct(v.hits, v.hits + v.misses) +
+                                  "</strong>" +
+                                  line("Hits / misses", num(v.hits) + " / " + num(v.misses)) +
+                                  line(
+                                      "Direct reads / uploads",
+                                      unit(v.direct_read_bytes / 1048576, "MiB", 1) +
+                                          " / " +
+                                          unit(v.upload_bytes / 1048576, "MiB", 1),
+                                  )
+                                : "<p>Awaiting a single-slot MoE cache sample.</p>") +
+                            "</section>"
+                        );
+                    })
+                    .join("");
+            $("rows").innerHTML =
+                r
+                    .slice()
+                    .reverse()
+                    .filter((v) => !$("filter").value || v.stop === $("filter").value)
+                    .map(
+                        (v) =>
+                            "<tr>" +
+                            [
+                                time(v.end_ms),
+                                v.task,
+                                num(v.prompt),
+                                pct(v.cached, v.prompt),
+                                num(v.generated),
+                                ms(v.queue_ms),
+                                ms(v.ttft_ms),
+                                ms(v.total_ms),
+                                v.generated > 1 ? num(v.decode_tps, 2) : "—",
+                                v.stop,
+                            ]
+                                .map(
+                                    (x) =>
+                                        "<td>" +
+                                        String(x).replaceAll("&", "&amp;").replaceAll("<", "&lt;") +
+                                        "</td>",
+                                )
+                                .join("") +
+                            "</tr>",
+                    )
+                    .join("") || '<tr><td colspan="10">No matching requests</td></tr>';
+        }
+        async function poll() {
+            if (active || paused) return;
+            active = true;
+            try {
+                const res = await fetch("/api/" + $("window").value);
+                if (!res.ok) throw Error();
+                data = await res.json();
+                render();
+            } catch {
+                $("live").textContent = "Dashboard disconnected";
+            } finally {
+                active = false;
+            }
+        }
+        $("pause").onclick = () => {
+            paused = !paused;
+            $("pause").textContent = paused ? "Resume" : "Pause";
+            render();
+            poll();
+        };
+        $("filter").onchange = render;
+        $("window").onchange = poll;
+        window.onresize = render;
+        $("export").onclick = () => {
+            if (data) {
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+                a.download = "inference.json";
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+            }
+        };
+        poll();
+        setInterval(poll, 2000);
+    </script>
+</html>

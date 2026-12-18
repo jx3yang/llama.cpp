@@ -148,6 +148,15 @@ LLAMA_API size_t llama_get_moe_cache_borrow_size(const struct llama_context * ct
 // e.g. a draft context and its target, false if the MoE cache keeps experts in them
 LLAMA_API bool llama_get_compute_shareable(const struct llama_context * ctx);
 
+// Cumulative host-observed counters. Read on the inference thread between decode calls.
+// In-graph updates become visible on the next regular device-to-host cache refresh.
+struct llama_moe_counters {
+    uint64_t hits, misses, cpu_misses, upload_bytes, direct_read_bytes, copied_experts;
+    bool enabled, direct_io;
+};
+
+LLAMA_API llama_moe_counters llama_get_moe_counters(const llama_context * ctx);
+
 // the MoE cache layers that a device keeps in its compute buffer while only small ubatches run
 // Useful for testing purposes.
 struct llama_test_moe_cache_borrow_info {

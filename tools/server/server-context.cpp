@@ -26,6 +26,8 @@
 #include "base64.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdlib>
 #include <cstddef>
 #include <cinttypes>
 #include <deque>
@@ -441,6 +443,82 @@ struct server_slot {
 
     server_slot_stats stats;
 
+    // Optional per-slot tracing. Never serialize the task, messages or generated text.
+    size_t telemetry_moe_budget = 0;
+    int64_t telemetry_start = 0;
+    int64_t telemetry_first = 0;
+    llama_moe_counters telemetry_base = {};
+    llama_moe_counters telemetry_prefill = {};
+
+    static const char * telemetry_path() {
+        static const std::string path = []() {
+            const char * value = std::getenv("LLAMA_TELEMETRY_FILE");
+            return std::string(value ? value : "");
+        }();
+        return path.empty() ? nullptr : path.c_str();
+    }
+
+    void start_telemetry() {
+        telemetry_start = 0;
+        if (telemetry_path() && task->type == SERVER_TASK_TYPE_COMPLETION) {
+            telemetry_first = 0;
+            telemetry_start = ggml_time_us();
+            telemetry_base = llama_get_moe_counters(ctx_tgt);
+        }
+    }
+
+    void finish_telemetry() const {
+        const auto end = llama_get_moe_counters(ctx_tgt);
+        const auto & split = telemetry_first ? telemetry_prefill : end;
+        const auto delta = [](const llama_moe_counters & a, const llama_moe_counters & b) {
+            return json {
+                {"hits", b.hits - a.hits},
+                {"misses", b.misses - a.misses},
+                {"cpu_misses", b.cpu_misses - a.cpu_misses},
+                {"upload_bytes", b.upload_bytes - a.upload_bytes},
+                {"direct_read_bytes", b.direct_read_bytes - a.direct_read_bytes},
+                {"copied_experts", b.copied_experts - a.copied_experts},
+            };
+        };
+
+        const int64_t queued = task->queued_us ? task->queued_us : telemetry_start;
+        const auto now = std::chrono::system_clock::now().time_since_epoch();
+        const char * reason = "interrupted";
+        switch (stop) {
+            case STOP_TYPE_EOS:               reason = "eos";     break;
+            case STOP_TYPE_WORD:              reason = "word";    break;
+            case STOP_TYPE_LIMIT_TOKEN:       reason = "tokens";  break;
+            case STOP_TYPE_LIMIT_CONTEXT:     reason = "context"; break;
+            case STOP_TYPE_LIMIT_INDENTATION: reason = "indent";  break;
+            case STOP_TYPE_LIMIT_TIME:        reason = "time";    break;
+            default: break;
+        }
+        if (task->n_tokens() >= n_ctx && !telemetry_first) {
+            reason = "context";
+        }
+
+        const json event = {
+            {"schema", 1}, {"end_ms", std::chrono::duration_cast<std::chrono::milliseconds>(now).count()},
+            {"build", llama_commit()}, {"moe_budget_bytes", telemetry_moe_budget},
+            {"batch", llama_n_batch(ctx_tgt)}, {"ubatch", llama_n_ubatch(ctx_tgt)},
+            {"threads", llama_n_threads(ctx_tgt)}, {"threads_batch", llama_n_threads_batch(ctx_tgt)},
+            {"task", task->id}, {"slot", id}, {"slots", llama_n_seq_max(ctx_tgt)},
+            {"context", n_ctx}, {"prompt", task->n_tokens()}, {"cached", stats.n_prompt_cached},
+            {"processed", stats.n_prompt_processed}, {"generated", stats.n_gen}, {"stop", reason},
+            {"queue_ms", (telemetry_start - queued) / 1000.0},
+            {"ttft_ms", telemetry_first ? json((telemetry_first - queued) / 1000.0) : json(nullptr)},
+            {"total_ms", (t_last_used - queued) / 1000.0},
+            {"prefill_ms", stats.t_prompt_ms()}, {"decode_ms", stats.t_gen_ms()},
+            {"prefill_tps", stats.n_prompt_tps()}, {"decode_tps", stats.n_gen_tps()},
+            {"moe", end.enabled}, {"direct_io", end.direct_io},
+            {"prefill", delta(telemetry_base, split)}, {"decode", delta(split, end)},
+        };
+        std::ofstream out(telemetry_path(), std::ios::app);
+        if (!(out << event.dump() << std::endl)) {
+            SLT_WRN(*this, "%s", "cannot write LLAMA_TELEMETRY_FILE\n");
+        }
+    }
+
     // accepted tokens per draft position
     // not in server_slot_stats to avoid copying to every task result
     std::vector<uint64_t> n_accepted_per_pos;
@@ -709,6 +787,9 @@ struct server_slot {
             SLT_INF(*this, "stop processing: n_tokens = %d, truncated = %d\n", prompt.n_tokens(), truncated);
 
             t_last_used = ggml_time_us();
+            if (telemetry_start) {
+                finish_telemetry();
+            }
 
             state = SLOT_STATE_IDLE;
 
@@ -1677,6 +1758,7 @@ private:
         for (int i = 0; i < params_base.n_parallel; i++) {
             server_slot & slot = slots[i];
 
+            slot.telemetry_moe_budget = params_base.moe_cache_size;
             slot.id      = i;
             slot.ctx_tgt = ctx_tgt;
             slot.ctx_dft = ctx_dft;
@@ -2328,6 +2410,7 @@ private:
         slot.n_predict_max = task.params.n_predict != -1 ? task.params.n_predict : params_base.n_predict;
 
         slot.task = std::make_unique<const server_task>(std::move(task));
+        slot.start_telemetry();
 
         if (slot.task->type == SERVER_TASK_TYPE_TTS) {
             slot.state = SLOT_STATE_PROCESSING_PROMPT;
@@ -5156,6 +5239,10 @@ private:
             slot.stats.n_gen += 1;
 
             if (slot.stats.n_gen == 1) {
+                if (slot.telemetry_start) {
+                    slot.telemetry_first = t_now;
+                    slot.telemetry_prefill = llama_get_moe_counters(slot.ctx_tgt);
+                }
                 slot.stats.update_prompt_last();
                 slot.t_print_last = t_now;
                 slot.n_gen_last = 0;

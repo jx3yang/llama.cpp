@@ -4564,6 +4564,14 @@ llama_memory_breakdown llama_context::memory_breakdown() const {
     return ret;
 }
 
+llama_moe_counters llama_context::moe_counters() const {
+    return moe_cache ? moe_cache->counters() : llama_moe_counters{};
+}
+
+llama_moe_counters llama_get_moe_counters(const llama_context * ctx) {
+    return ctx->moe_counters();
+}
+
 llama_test_moe_cache_borrow_info llama_context::moe_cache_borrow_info(ggml_backend_dev_t dev) const {
     return moe_cache ? moe_cache->borrow_info(dev) : llama_test_moe_cache_borrow_info{};
 }

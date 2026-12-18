@@ -2895,6 +2895,14 @@ llama_moe_cache::llama_moe_cache(const llama_model & model, bool no_alloc, const
 
 llama_moe_cache::~llama_moe_cache() = default;
 
+llama_moe_counters llama_moe_cache::counters() const {
+    const auto & a = pimpl->stats_small;
+    const auto & b = pimpl->stats_large;
+    const auto & reader = pimpl->reader;
+    return { a.hits + b.hits, a.misses + b.misses, a.cpu + b.cpu, a.bytes + b.bytes,
+             reader ? reader->bytes : 0, pimpl->stats_copy.hits, true, reader && reader->ok };
+}
+
 bool llama_moe_cache::required(const llama_model & model) {
     for (const auto & layer : model.layers) {
         const auto experts = llama_moe_cache_layer_experts(layer);

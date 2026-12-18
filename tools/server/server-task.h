@@ -170,6 +170,7 @@ struct task_result_state {
 };
 
 struct server_task {
+    int64_t queued_us = 0;
     int id = -1; // to be filled by server_queue
 
     // TODO @ngxson : remove this field and implement a mapping task_id -> idx in the response_reader
