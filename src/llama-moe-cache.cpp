@@ -1,5 +1,6 @@
 #include "llama-moe-cache.h"
 #include "llama-moe-host-cache.h"
+#include "llama-moe-route-buffer.h"
 
 #include "llama-ext.h"
 #include "llama-graph.h"
@@ -1178,6 +1179,9 @@ struct llama_moe_cache::impl {
 
     // LLAMA_MOE_CACHE_TRACE: the selected experts of each slot lookup, for a simulator of the cache
     FILE * trace = nullptr;
+    moe_route_buffer routes;
+    std::string route_path;
+    size_t route_header = 0;
 
     // slot maps in host memory
     ggml_context_ptr ctx_host;
@@ -1389,7 +1393,19 @@ struct llama_moe_cache::impl {
             if (trace == nullptr) {
                 throw std::runtime_error(std::string("failed to open the MoE cache trace ") + path);
             }
-            write_trace_header(split_sum);
+            write_trace_header(split_sum, [&](const void * p, size_t n) { fwrite(p, 1, n, trace); });
+        } else if (const char * out = getenv("LLAMA_MOE_ROUTE_FILE"); !no_alloc && out && *out) {
+            // Preserve the original group layout before compute-buffer borrowing splits groups.
+            if (routes.init(4*1024*1024)) {
+                write_trace_header(split_sum, [&](const void * p, size_t n) { routes.append(p, n); });
+                route_header = routes.size();
+                if (!routes.full()) {
+                    route_path = out;
+                }
+            }
+            if (route_path.empty()) {
+                LLAMA_LOG_WARN("%s: route buffer unavailable, capture disabled\n", __func__);
+            }
         }
         // small ubatches look up and fill the cache within the graph (see build_lookup), but not with Hadamard-folded experts,
         // and the trace needs the selected experts on the host
@@ -1694,11 +1710,12 @@ struct llama_moe_cache::impl {
     // per group: u32 device, n_expert, n_layers, the layers (u32), f64 split, split_sum, u64 group host bytes, device host bytes, alignment,
     //            u32 n_tensors, the bytes of one expert of each tensor (u64)
     // then one record per slot lookup: i32 layer, experts per token, n_ids, the ids (i32)
-    void write_trace_header(double split_sum) {
-        auto u32 = [&](uint32_t v) { fwrite(&v, sizeof(v), 1, trace); };
-        auto u64 = [&](uint64_t v) { fwrite(&v, sizeof(v), 1, trace); };
-        auto f64 = [&](double   v) { fwrite(&v, sizeof(v), 1, trace); };
-        fwrite("MCT1", 1, 4, trace);
+    template<typename Write>
+    void write_trace_header(double split_sum, Write write) {
+        auto u32 = [&](uint32_t v) { write(&v, sizeof(v)); };
+        auto u64 = [&](uint64_t v) { write(&v, sizeof(v)); };
+        auto f64 = [&](double   v) { write(&v, sizeof(v)); };
+        write("MCT1", 4);
         u32(layers.size());
         u32(n_expert_used);
         u32(groups.size());
@@ -1740,6 +1757,19 @@ struct llama_moe_cache::impl {
         log_stats();
         if (trace != nullptr) {
             fclose(trace);
+        } else if (!route_path.empty()) {
+            if (routes.size() == route_header) {
+                LLAMA_LOG_WARN("%s: no host routing events captured\n", __func__);
+            } else if (FILE * out = fopen(route_path.c_str(), "wbx")) {
+                const size_t written = fwrite(routes.data(), 1, routes.size(), out);
+                if (fclose(out) != 0 || written != routes.size()) {
+                    LLAMA_LOG_WARN("%s: incomplete routing trace, discard it\n", __func__);
+                } else if (routes.full()) {
+                    LLAMA_LOG_WARN("%s: routing trace capped at 4 MiB, saved complete records only\n", __func__);
+                }
+            } else {
+                LLAMA_LOG_WARN("%s: cannot create routing trace (path exists or unavailable)\n", __func__);
+            }
         }
     }
 
@@ -2513,6 +2543,8 @@ struct llama_moe_cache::impl {
 
         if (trace != nullptr) {
             write_trace(il, n_used);
+        } else if (routes.data() && !routes.full()) {
+            routes.record(pil, n_used, ids.data(), ids.size());
         }
 
         // part of the misses is computed on the CPU once the cache is full, the carry keeps the share right on average

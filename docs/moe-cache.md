@@ -73,3 +73,24 @@ From these runs it fits the upload and CPU speeds of the machine, then replays t
 - **Server command:** keep your own arguments (`-t`, `-c`, expert placement, load mode); the speeds and the free device memory depend on them.
 - **`--max-mib N`:** tunes a smaller cache than what fits on the device. The runs in `--out` are reused while the command stays the same, so trying another value is instant.
 - **`--markdown`:** prints Markdown tables to paste in a PR.
+
+## Buffered route capture and offline replay
+
+To record a future run on the host lookup path, choose a new file in a private directory. Use an otherwise idle machine. The following commands assume a server built with this fork and the usual model arguments.
+
+```bash
+umask 077
+dir=$(mktemp -d)
+echo "$dir"
+LLAMA_MOE_ROUTE_FILE="$dir/routes.mct" ./build/bin/llama-server -m model.gguf --moe-cache-fit
+# After normal shutdown, in the same shell
+python3 scripts/moe-cache-replay.py "$dir/routes.mct" --mib 832 1136 2264 --half-life 32 128 512
+```
+
+The recorder is off by default. Each enabled cache context reserves 4 MiB at initialization. It copies only the host lookup IDs already available to the scheduler, with no extra GPU readback, synchronization, worker thread or file writes during generation. Recording adds CPU copies and startup memory. At capacity it stops at the last whole record. It creates the file exclusively at context teardown. A hard kill loses the buffer. Use one model context per destination. The older synchronous `LLAMA_MOE_CACHE_TRACE` takes precedence and forces host lookups, so leave that variable unset.
+
+The MCT1 file includes model layout, physical layer numbers and routed expert IDs. It contains no literal prompts or completions, but routes may reveal information about inputs. Keep files private. Bulk uploads and device-only lookups do not appear. A run with no host lookups writes no file. Traces have no request boundaries and can mix sessions or stop mid-token.
+
+Replay accepts a single bounded trace. It reads the file offline, loads no weights and prints CSV to stdout. Each candidate starts empty. FIFO and LRU are compared with the tuner's combined recency and frequency (CRF) model at each half-life. The reference half-life is 128 tokens. Use effective GPU cache budgets in MiB. Each group gets its proportional share. The default 1,136 and 2,264 MiB illustrate the dedicated and combined budgets on the reference laptop. These are approximations because actual compute-buffer borrowing can split groups and change over time.
+
+A lookup counts one distinct expert per layer record. Bypassed records exceed a candidate's slot or batch limit and charge all selected experts as misses. Upload MiB sums the corresponding weight sizes at zero CPU share. Lower upload volume is a candidate for a future benchmark. Replay does not model the RAM tier, SSD I/O, concurrent scheduling, graph execution time or tokens per second.
