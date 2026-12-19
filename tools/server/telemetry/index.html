@@ -6,14 +6,14 @@
     <style>
         :root {
             color-scheme: dark;
-            --bg: #0b1015;
-            --panel: #111920;
-            --line: #25313b;
-            --sub: #99afbe;
-            --ink: #ecf3f6;
-            --mint: #60e1ba;
-            --blue: #77b8ff;
-            --gold: #ffbc76;
+            --bg: #212121;
+            --panel: #212121;
+            --line: #3b3b3b;
+            --sub: #ababab;
+            --ink: #f1f1f1;
+            --mint: #00cca9;
+            --blue: #9b83ff;
+            --gold: #ff904a;
         }
         * {
             box-sizing: border-box;
@@ -22,12 +22,12 @@
             background: var(--bg);
             color: var(--ink);
             font:
-                14px/1.5 system-ui,
+                14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial,
                 sans-serif;
             margin: 0;
         }
         main {
-            width: min(1400px, 95%);
+            width: min(1280px, 94%);
             margin: 24px auto 50px;
         }
         header,
@@ -39,7 +39,7 @@
             flex-wrap: wrap;
         }
         header {
-            padding-bottom: 22px;
+            padding-bottom: 6px;
         }
         h1,
         h2,
@@ -47,7 +47,7 @@
             margin: 0;
         }
         h1 {
-            font-size: 24px;
+            font-size: 30px;
             letter-spacing: -0.7px;
         }
         h2 {
@@ -68,24 +68,24 @@
         select,
         button,
         .mono {
-            font-family: ui-monospace, Consolas, monospace;
+            font-family: inherit;
             font-variant-numeric: tabular-nums;
         }
         b {
             font-weight: 500;
         }
         strong {
-            font-size: clamp(21px, 2vw, 30px);
-            font-weight: 560;
-            letter-spacing: -1px;
+            font-size: 21px;
+            font-weight: 600;
+            letter-spacing: -0.5px;
             font-variant-numeric: tabular-nums;
         }
         select,
         button {
-            background: #16212a;
-            border: 1px solid #344451;
+            background: transparent;
+            border: 1px solid #555;
             color: var(--ink);
-            padding: 8px 11px;
+            padding: 7px 11px;
             border-radius: 7px;
             cursor: pointer;
             font-size: 12px;
@@ -94,19 +94,17 @@
         select:hover {
             border-color: var(--mint);
         }
-        .brand {
-            color: var(--mint);
-            font: bold 11px monospace;
-            letter-spacing: 2px;
-        }
         #live {
             font-size: 12px;
             color: var(--mint);
         }
         .grid {
             display: grid;
-            gap: 12px;
-            margin: 12px 0;
+            gap: 1px;
+            background: var(--line);
+            border: 1px solid var(--line);
+            border-radius: 15px;
+            margin: 18px 0;
             grid-template-columns: repeat(4, minmax(0, 1fr));
         }
         article,
@@ -117,16 +115,32 @@
             border-radius: 12px;
             min-width: 0;
         }
-        article small {
-            font-size: 13px;
+        .grid > * {
+            border: none;
+            border-radius: 0;
         }
-        article p {
-            margin-top: 4px;
+        .grid > :first-child { border-top-left-radius: 14px; }
+        .grid > :last-child { border-bottom-right-radius: 14px; }
+        .grid:not(.overview) > :first-child { border-bottom-left-radius: 14px; }
+        .grid:not(.overview) > :last-child { border-top-right-radius: 14px; }
+        .overview {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
         }
+        .overview > :nth-child(3) { border-top-right-radius: 14px; }
+        .overview > :nth-child(4) { border-bottom-left-radius: 14px; }
+        article small { font-size: 14px; }
         article strong {
-            display: block;
-            margin-top: 5px;
+            display: inline-block;
+            margin: 3px 8px 0 0;
+            font-size: 18px;
         }
+        article .dim { white-space: nowrap; }
+        .spark {
+            height: 63px;
+            margin: 11px 0 0;
+        }
+        canvas:focus-visible { outline: 1px solid var(--blue); }
+        #memoryAlert:not(:empty), #warning:not(:empty) { margin: 10px 0; }
         .two {
             grid-template-columns: 1.45fr 1fr;
         }
@@ -134,9 +148,10 @@
             grid-template-columns: repeat(3, minmax(0, 1fr));
         }
         #slot {
-            background: #101f22;
-            border-color: #25463f;
+            color: var(--sub);
+            font-size: 13px;
         }
+        #slot h2, #slot b { color: var(--ink); }
         progress {
             display: block;
             background: var(--line);
@@ -161,35 +176,37 @@
             height: 158px;
             margin: 12px 0 8px;
         }
-        .chart::before {
-            content: "";
-            position: absolute;
-            pointer-events: none;
-            top: 14px;
-            bottom: 22px;
-            left: var(--guide-x, 0);
-            width: 1px;
-            background: #d3e3efaa;
-            visibility: hidden;
-        }
-        .chart.tracking::before {
-            visibility: visible;
-        }
         canvas {
             height: 100%;
             width: 100%;
             display: block;
         }
-        .tip {
-            position: absolute;
+        #tip {
+            position: fixed;
+            z-index: 10;
             pointer-events: none;
-            display: none;
-            background: #050b10;
-            border: 1px solid #41515d;
-            border-radius: 5px;
-            padding: 6px 10px;
-            font: 12px monospace;
-            top: 0;
+            width: min(254px, calc(100vw - 20px));
+            background: #303030;
+            box-shadow: 0 5px 20px #0004;
+            border-radius: 9px;
+            padding: 10px 12px;
+            font-size: 13px;
+            font-variant-numeric: tabular-nums;
+        }
+        #tip strong {
+            display: block;
+            font-size: 15px;
+            margin: 4px 0 8px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #494949;
+        }
+        #tip .row { gap: 4px; margin-top: 4px; }
+        #tip i {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 2px;
+            margin-right: 8px;
         }
         .mint {
             color: var(--mint);
@@ -237,7 +254,7 @@
             text-align: left;
         }
         tbody tr:hover {
-            background: #19252f;
+            background: #2b2b2b;
         }
         #warning {
             color: var(--gold);
@@ -267,13 +284,13 @@
             border-radius: 3px;
         }
         @media (max-width: 900px) {
-            .grid {
-                grid-template-columns: 1fr 1fr;
-            }
-            .two,
-            .three {
-                grid-template-columns: 1fr;
-            }
+            .overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .overview > :nth-child(3), .overview > :nth-child(4) { border-radius: 0; }
+            .overview > :nth-child(2) { border-top-right-radius: 14px; }
+            .overview > :nth-child(5) { border-bottom-left-radius: 14px; }
+            .two, .three { grid-template-columns: minmax(0, 1fr); }
+            .grid:not(.overview) > :first-child { border-radius: 14px 14px 0 0; }
+            .grid:not(.overview) > :last-child { border-radius: 0 0 14px 14px; }
             main {
                 margin-top: 12px;
             }
@@ -283,11 +300,16 @@
             section {
                 padding: 12px;
             }
-            .grid {
-                gap: 7px;
-            }
+            header { position: relative; }
+            header .row { width: 100%; }
+            #live { position: absolute; right: 0; top: 10px; }
+            .row { gap: 7px; }
+            article strong { font-size: 16px; }
+            article .dim { display: block; font-size: 11px; white-space: normal; }
+            select, button { padding: 6px 8px; }
+            .spark { height: 50px; }
             h1 {
-                font-size: 20px;
+                font-size: 24px;
             }
             small,
             article small,
@@ -299,8 +321,7 @@
     <main>
         <header>
             <div>
-                <div class="brand">LLAMA.CPP / LOCAL</div>
-                <h1>Inference monitor</h1>
+                <h1>llama.cpp</h1>
             </div>
             <div class="row">
                 <span id="live">Connecting…</span
@@ -313,8 +334,9 @@
         </header>
         <p id="warning" role="status"></p>
         <p class="warn" id="memoryAlert" role="status"></p>
+        <div class="grid overview" id="metrics"></div>
         <section id="slot"></section>
-        <div class="grid" id="metrics"></div>
+        <div id="tip" role="tooltip" hidden></div>
         <div class="grid two">
             <section>
                 <div class="row">
@@ -326,7 +348,6 @@
                 </div>
                 <div class="chart">
                     <canvas id="system" aria-label="System utilization history"></canvas>
-                    <div class="tip"></div>
                 </div>
                 <div class="row dim" id="systemStats"></div>
             </section>
@@ -348,7 +369,6 @@
                     &nbsp; <span class="warn">● Free swap</span></p>
                 <div class="chart">
                     <canvas id="memory" aria-label="Memory history in GiB"></canvas>
-                    <div class="tip"></div>
                 </div>
                 <div class="row dim" id="memoryStats"></div>
                 <div id="paging"></div>
@@ -367,7 +387,6 @@
                 </div>
                 <div class="chart">
                     <canvas id="latency" aria-label="Request latency history"></canvas>
-                    <div class="tip"></div>
                 </div>
                 <div class="row dim" id="latencyStats"></div>
             </section>
@@ -424,82 +443,198 @@
             ms = (v) => (v == null ? "—" : v < 1000 ? unit(v, "ms", 1) : unit(v / 1000, "s", 2)),
             pct = (v, t) => (t && v != null ? num((v * 100) / t, 1) + "%" : "—"),
             time = (v) => new Date(v).toLocaleTimeString("en-GB"),
-            line = (k, v) => '<div class="row line"><span class="dim">' + k + "</span><b>" + v + "</b></div>",
-            card = (k, v, p) =>
-                "<article><small>" + k + "</small><strong>" + v + "</strong><p>" + p + "</p></article>";
-        let data,
-            paused = false,
-            active = false;
-        function chart(id, series, max, format, empty) {
-            const c = $(id),
-                ctx = c.getContext("2d"),
-                w = c.clientWidth,
-                h = c.clientHeight,
-                d = devicePixelRatio || 1,
-                plot = c.parentElement,
-                tip = c.nextElementSibling;
+            line = (k, v) => '<div class="row line"><span class="dim">' + k + "</span><b>" + v + "</b></div>";
+        let data, paused = false, active = false;
+        const palette = ["#00cca9", "#9b83ff", "#ff904a"];
+        const details = {
+            system: ["System activity", ["GPU", "CPU", "VRAM"]],
+            memory: ["Linux memory", ["Available", "Server RSS", "Free swap"]],
+            latency: ["Request latency", ["First token", "Total"]],
+        };
+        const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 3 });
+        const dateLabel = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+        const rate = (v) => unit(v, "t/s", 2);
+        const tiles = [
+            ["tokens", "Total tokens", ["Input", "Output"], ["#f87932", "#e53a80"]],
+            ["prefill", "Prompt throughput", ["Prefill"], ["#9575ff"]],
+            ["decode", "Decode throughput", ["Decode"], ["#55afff"]],
+            ["requests", "Total requests", ["Requests"], ["#00cca9"]],
+            ["first", "Time to first token", ["First token"], ["#ffb444"]],
+            ["duration", "Server time", ["Total"], ["#ef79bb"]],
+        ];
+        // Keep canvas nodes stable while the data refreshes under the pointer.
+        for (const [id, title] of tiles) {
+            $("metrics").insertAdjacentHTML("beforeend",
+                `<article><small>${title}</small><strong id="${id}Value"></strong><span class="dim" id="${id}Note"></span>
+                 <div class="spark"><canvas id="${id}" aria-label="${title}"></canvas></div></article>`);
+        }
+
+        function overview(rows, s) {
+            rows = rows.slice().sort((a, b) => a.end_ms - b.end_ms);
+            const timed = rows.filter(r => r.ttft_ms != null && r.stop !== "interrupted");
+            const sum = (key) => rows.reduce((n, r) => n + r[key], 0);
+            const span = rows.length ? rows.at(-1).end_ms - rows[0].end_ms : 0;
+            const seconds = [1, 5, 15, 30, 60, 300, 900, 1800, 3600, 21600, 86400]
+                .find(n => span <= n * 1000 * 40) || Math.ceil(span / 40000);
+            const step = seconds * 1000;
+            const start = rows.length ? Math.floor(rows[0].end_ms / step) * step : 0;
+            const buckets = [];
+            for (const r of rows) {
+                const i = Math.floor((r.end_ms - start) / step);
+                while (buckets.length <= i) buckets.push([start + buckets.length * step, 0, 0, 0]);
+                buckets[i][1] += r.prompt;
+                buckets[i][2] += r.generated;
+                buckets[i][3]++;
+            }
+            const interval = seconds % 3600 === 0 ? seconds / 3600 + "h" :
+                seconds % 60 === 0 ? seconds / 60 + "m" : seconds + "s";
+            const volume = rows.length ? interval + " intervals" : "";
+            const metrics = {
+                tokens: [num(sum("prompt") + sum("generated")), volume, buckets.map(b => b.slice(0, 3)), num],
+                requests: [num(rows.length), volume, buckets.map(b => [b[0], b[3]]), num],
+                prefill: [rate(s.prefill), num(s.processed) + " evaluated", timed.filter(r => r.processed)
+                    .map(r => [r.end_ms, r.prefill_tps]), rate],
+                decode: [rate(s.decode), "weighted", timed.filter(r => r.generated > 1)
+                    .map(r => [r.end_ms, r.decode_tps]), rate],
+                first: [ms(s.ttft), "p50 · p95 " + ms(s.p95), timed.map(r => [r.end_ms, r.ttft_ms]), ms],
+                duration: [ms(s.latency), "p95 · " + num(s.count) + " timed", timed.map(r => [r.end_ms, r.total_ms]), ms],
+            };
+            for (const [id, title, labels, colors] of tiles) {
+                const [value, note, series, format] = metrics[id];
+                $(id + "Value").textContent = value;
+                $(id + "Note").textContent = note;
+                const max = Math.max(1, ...series.flatMap(row => row.slice(1)));
+                chart(id, series, max, format, "No data", { title, labels, colors, interval });
+            }
+        }
+
+        let focused = null;
+        function chart(id, series, max, format, empty, tile) {
+            const c = $(id), ctx = c.getContext("2d"), w = c.clientWidth, h = c.clientHeight;
+            const d = devicePixelRatio || 1, tip = $("tip");
+            const [title, labels] = tile ? [tile.title, tile.labels] : details[id];
+            const colors = tile?.colors || palette;
+            const left = tile ? 6 : 58, right = w - (tile ? 6 : 12);
+            const top = tile ? 7 : 14, bottom = h - (tile ? 7 : 22);
+            const x = i => series.length === 1 ? right : left + (right - left) * i / (series.length - 1);
+            const y = v => bottom - (bottom - top) * v / max;
             c.width = w * d;
             c.height = h * d;
             ctx.scale(d, d);
-            ctx.font = "11px monospace";
-            ctx.fillStyle = "#96a9b9";
-            const x = (i) => 58 + ((w - 70) * i) / Math.max(1, series.length - 1),
-                y = (v) => h - 22 - ((h - 36) * v) / max;
-            const clearHover = () => {
-                plot.classList.remove("tracking");
-                tip.style.display = "none";
-                delete c.dataset.hoverX;
-            };
-            if (!series.length || w <= 70) {
-                ctx.fillText(empty, 0, h / 2);
-                clearHover();
-                c.onmousemove = null;
-                return;
-            }
-            for (let i = 0; i <= 2; i++) {
-                let v = (max * i) / 2;
-                ctx.fillText(format(v), 0, y(v) + 3);
-                ctx.fillStyle = "#28343d";
-                ctx.fillRect(58, y(v), w - 64, 1);
-                ctx.fillStyle = "#96a9b9";
-            }
-            ctx.fillText(series[0][0], 58, h - 3);
-            if (series.length > 1) ctx.fillText(series.at(-1)[0], w - 62, h - 3);
-            ["#60e1ba", "#77b8ff", "#ffbc76"].forEach((color, j) => {
+            c.tabIndex = series.length ? 0 : -1;
+            function point(px, py, color, fill) {
                 ctx.beginPath();
-                ctx.lineWidth = 2;
-                ctx.strokeStyle = color;
-                ctx.fillStyle = color;
-                let gap = true;
-                series.forEach((r, i) => {
-                    let v = r[j + 1];
-                    if (v == null) {
-                        gap = true;
-                        return;
-                    }
-                    if (gap) ctx.moveTo(x(i), y(v));
-                    else ctx.lineTo(x(i), y(v));
-                    gap = false;
-                    if (series.length < 60 || i === series.length - 1) ctx.fillRect(x(i) - 2, y(v) - 2, 4, 4);
-                });
+                ctx.arc(px, py, 4, 0, 2 * Math.PI);
+                ctx.fillStyle = fill ? color : "#212121";
+                ctx.fill();
+                ctx.lineWidth = 1.8;
+                ctx.strokeStyle = fill ? "#fff" : color;
                 ctx.stroke();
-            });
-            const hover = (clientX) => {
-                const offset = clientX - c.getBoundingClientRect().left;
-                if (offset < 58 || offset > w - 12) return clearHover();
-                c.dataset.hoverX = clientX;
-                plot.style.setProperty("--guide-x", offset + "px");
-                plot.classList.add("tracking");
-                const i = Math.round(((offset - 58) / (w - 70)) * (series.length - 1));
-                tip.textContent = series[i].map((v, k) => (k ? format(v) : v)).join(" · ");
-                tip.style.display = "block";
-                tip.style.left = Math.max(0, Math.min(offset, w - tip.offsetWidth)) + "px";
+            }
+            function draw(index) {
+                ctx.clearRect(0, 0, w, h);
+                ctx.font = "11px system-ui";
+                ctx.fillStyle = "#aaa";
+                if (!series.length) {
+                    ctx.fillText(empty, 0, h / 2);
+                    return;
+                }
+                if (!tile) {
+                    for (let i = 0; i <= 2; i++) {
+                        const v = max * i / 2;
+                        ctx.fillStyle = "#aaa";
+                        ctx.fillText(format(v), 0, y(v) + 3);
+                        ctx.fillStyle = "#383838";
+                        ctx.fillRect(left, y(v), right - left, 1);
+                    }
+                    ctx.fillStyle = "#aaa";
+                    ctx.fillText(time(series[0][0]), left, h - 3);
+                    if (series.length > 1) ctx.fillText(time(series.at(-1)[0]), right - 46, h - 3);
+                }
+                if (index != null) {
+                    ctx.fillStyle = "#ffffff99";
+                    ctx.fillRect(x(index), top, 1, bottom - top);
+                }
+                labels.forEach((label, j) => {
+                    const color = colors[j];
+                    ctx.beginPath();
+                    ctx.lineWidth = 1.8;
+                    ctx.strokeStyle = color;
+                    let prev = null;
+                    series.forEach((row, i) => {
+                        const v = row[j + 1];
+                        if (v == null) { prev = null; return; }
+                        if (prev == null) ctx.moveTo(x(i), y(v));
+                        else if (tile) {
+                            const mid = (x(i - 1) + x(i)) / 2;
+                            ctx.bezierCurveTo(mid, y(prev), mid, y(v), x(i), y(v));
+                        } else ctx.lineTo(x(i), y(v));
+                        prev = v;
+                    });
+                    ctx.stroke();
+                    const i = index ?? series.length - 1, value = series[i][j + 1];
+                    if (value != null) point(x(i), y(value), color, index != null);
+                });
+            }
+            function clear() {
+                if (focused === c) {
+                    focused = null;
+                    tip.hidden = true;
+                }
+                c.removeAttribute("aria-describedby");
+                delete c.dataset.index;
+                delete c.dataset.pointer;
+                draw(null);
+            }
+            function show(index) {
+                if (focused && focused !== c) focused.onblur();
+                focused = c;
+                c.dataset.index = index;
+                draw(index);
+                const row = series[index], stamp = row[0], volume = id === "tokens" || id === "requests";
+                const heading = id === "tokens" ? compact.format(row[1] + row[2]) + " tokens" :
+                    id === "requests" ? num(row[1]) + (row[1] === 1 ? " request" : " requests") : title;
+                tip.innerHTML = `<small>${dateLabel.format(stamp)} · ${time(stamp)}${volume ? " · " + tile.interval : ""}</small>
+                    <strong>${heading}</strong>` + labels.map((label, j) =>
+                    `<div class="row"><span><i style="background:${colors[j]}"></i>${label}</span>
+                    <b>${format(row[j + 1])}</b></div>`).join("");
+                tip.hidden = false;
+                c.setAttribute("aria-describedby", "tip");
+                const rect = c.getBoundingClientRect(), anchor = rect.left + x(index);
+                const tx = anchor > tip.offsetWidth + 20 ? anchor - tip.offsetWidth - 10 : anchor + 10;
+                const above = rect.top + top - tip.offsetHeight - 8;
+                const ty = tile && above >= 8 ? above : rect.top + bottom - tip.offsetHeight;
+                tip.style.left = Math.max(8, Math.min(tx, innerWidth - tip.offsetWidth - 8)) + "px";
+                tip.style.top = Math.max(8, Math.min(ty, innerHeight - tip.offsetHeight - 8)) + "px";
+            }
+            const hover = clientX => {
+                const delta = (clientX - c.getBoundingClientRect().left - left) / (right - left);
+                c.dataset.pointer = clientX;
+                show(Math.round(Math.max(0, Math.min(delta, 1)) * (series.length - 1)));
             };
-            c.onmousemove = (e) => hover(e.clientX);
-            c.onmouseleave = clearHover;
-            // Refresh the tooltip as new samples arrive under a stationary pointer.
-            if (c.dataset.hoverX !== undefined) hover(Number(c.dataset.hoverX));
+            c.onpointerleave = c.onblur = c.onpointercancel = clear;
+            c.onpointermove = c.onpointerdown = c.onkeydown = c.onfocus = null;
+            if (!series.length || w <= 70) return clear();
+            c.onpointermove = c.onpointerdown = e => hover(e.clientX);
+            c.onfocus = () => { if (focused !== c) show(series.length - 1); };
+            c.onkeydown = e => {
+                if (e.key === "Escape") return clear();
+                if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+                e.preventDefault();
+                delete c.dataset.pointer;
+                const next = Number(c.dataset.index ?? series.length - 1) + (e.key === "ArrowLeft" ? -1 : 1);
+                show(Math.max(0, Math.min(series.length - 1, next)));
+            };
+            if (focused !== c) draw(null);
+            else if (c.dataset.pointer !== undefined) hover(Number(c.dataset.pointer));
+            else show(Math.min(series.length - 1, Number(c.dataset.index)));
         }
+        document.addEventListener("pointerdown", event => {
+            if (focused && focused !== event.target) focused.onblur();
+        });
+        window.addEventListener("scroll", () => {
+            if (focused && !focused.matches(":hover")) focused.onblur();
+        }, { passive: true });
         function renderMemory(a, g) {
             const mib = (v) => unit(v, "MiB"),
                 pair = (x, y) => mib(x) + " / " + mib(y),
@@ -512,7 +647,7 @@
                     : g.pressure === "pressure" ? "Low available RAM or sustained memory stalls." : "",
                 kill ? "Linux OOM kill detected at " + time(kill.ts * 1000) + ". Check the kernel log for the victim." : "",
             ].filter(Boolean).join(" ");
-            chart("memory", a.map((v) => [time(v.ts * 1000), v.available, v.rss, v.swap_free]),
+            chart("memory", a.map((v) => [v.ts * 1000, v.available, v.rss, v.swap_free]),
                 Math.max(1, ...a.map((v) => Math.max(v.ram_total || 0, v.swap_total || 0))),
                 (v) => v == null ? "—" : unit(v / 1024, "GiB", 1), "Awaiting samples");
             $("memoryStats").innerHTML = "<span>Available " + mib(g.available) + "</span><span>Free swap " +
@@ -552,6 +687,7 @@
                         ? "● Decoding"
                         : "● Prefilling"
                     : "● Idle";
+            $("live").style.color = g.slots && !paused ? "var(--mint)" : "var(--sub)";
             $("stamp").textContent = g.ts ? "Sampled " + time(g.ts * 1000) : "Waiting for samples";
             $("warning").textContent = !r.length
                 ? "No request records yet. Enable telemetry and complete a request."
@@ -584,16 +720,8 @@
                   " generated" +
                   (slot.busy ? " · " + unit(slot.tps, "t/s live", 1) : "") +
                   "</p>"
-                : "Waiting for /telemetry/slots · Use the updated fork with slots enabled";
-            $("metrics").innerHTML =
-                card("First token · p50", ms(s.ttft), "p95 " + ms(s.p95)) +
-                card(
-                    "Server time · p95",
-                    ms(s.latency),
-                    num(s.count) + " timed · " + s.discarded + " excluded",
-                ) +
-                card("Prompt throughput", unit(s.prefill, "t/s", 1), num(s.processed) + " evaluated tokens") +
-                card("Decode throughput", unit(s.decode, "t/s", 2), "Weighted by decode time");
+                : "No slot data available. Waiting for llama-server.";
+            overview(r, s);
             renderMemory(a, g);
             $("hardware").innerHTML =
                 line("VRAM", unit(g.vram, "MiB") + " / " + unit(g.capacity, "MiB")) +
@@ -607,13 +735,13 @@
             chart(
                 "system",
                 a.map((v) => [
-                    time(v.ts * 1000),
+                    v.ts * 1000,
                     v.gpu,
                     v.cpu,
                     v.capacity && v.vram != null ? (v.vram / v.capacity) * 100 : null,
                 ]),
                 100,
-                (v) => unit(v, "%"),
+                (v) => unit(v, "%", 1),
                 "Awaiting samples",
             );
             $("systemStats").innerHTML =
@@ -626,7 +754,7 @@
                 "</span>";
             chart(
                 "latency",
-                r.map((v) => [time(v.end_ms), v.ttft_ms, v.total_ms]),
+                r.map((v) => [v.end_ms, v.ttft_ms, v.total_ms]),
                 Math.max(1, ...r.map((v) => v.total_ms)),
                 ms,
                 "Awaiting requests",

@@ -66,3 +66,9 @@ Thresholds are diagnostics. Short spikes can fall between samples, and OOM recor
 python3 tools/server/telemetry/dashboard.py --file ~/.local/state/llama/requests.jsonl --memory-report
 journalctl -k -b -g 'Out of memory: Killed process'
 ```
+
+## Reading the overview
+
+The six tiles use the selected request window. Total tokens includes prompt tokens (including reused input) and generated tokens. The token and request charts group records by completion time into equal intervals, including empty intervals. Hover for the interval start and counts. The other four sparklines show individual timed requests in completion order, with throughput shown only when the phase produced work. Headline latencies are percentiles and throughput is weighted by time.
+
+Hover or tap a chart to see a dated breakdown. With the keyboard, Tab to a chart and use the arrow keys to step through samples. Escape closes the tooltip. Pause freezes the display while the collector keeps recording.
