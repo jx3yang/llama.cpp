@@ -1,4 +1,5 @@
 #include "llama-moe-cache.h"
+#include "llama-moe-host-cache.h"
 
 #include "llama-ext.h"
 #include "llama-graph.h"
@@ -583,6 +584,9 @@ struct moe_cache_reader {
     std::unordered_map<ggml_backend_t, stage> stages;
     bool   ok    = true; // false after a failed read, then the uploads read through mmap
     size_t bytes = 0;    // read with direct I/O
+    moe_host_cache host_cache;
+    bool cache_batch = false;
+    size_t host_bytes = 0;
 
     // the workers read pieces[n_taken, n_ready), the calling thread uploads them in order
     std::vector<std::thread> workers;
@@ -590,7 +594,7 @@ struct moe_cache_reader {
     std::condition_variable cv_work;
     std::condition_variable cv_done;
     std::vector<piece>   pieces;
-    std::vector<uint8_t> state; // of each piece: 0 = pending, 1 = read, 2 = failed
+    std::vector<uint8_t> state; // of each piece: 0 = pending, 1 = read, 2 = failed, 3 = host hit
     size_t n_ready = 0;
     size_t n_taken = 0;
     bool   stop    = false;
@@ -759,15 +763,18 @@ struct moe_cache_reader {
             const size_t i = n_taken++;
             const piece p = pieces[i];
             lock.unlock();
-            const bool res = read_piece(p);
+            bool hit = false;
+            const bool res = cache_batch
+                ? host_cache.load(p.src, p.buf + p.skew, p.n, hit, [&] { return read_piece(p); })
+                : read_piece(p);
             lock.lock();
-            state[i] = res ? 1 : 2;
+            state[i] = hit ? 3 : (res ? 1 : 2);
             cv_done.notify_all();
         }
     }
 
     // the ranges outside of the mappings with direct I/O are uploaded from their source
-    void upload(ggml_backend_t backend, const std::vector<range> & ranges) {
+    void upload(ggml_backend_t backend, const std::vector<range> & ranges, bool small = false) {
         const auto it = stages.find(backend);
         if (!ok || it == stages.end()) {
             for (const range & r : ranges) {
@@ -797,6 +804,7 @@ struct moe_cache_reader {
         }
         {
             std::lock_guard<std::mutex> lock(mutex);
+            cache_batch = small;
             state.assign(pieces.size(), 0);
             n_ready = 0;
             n_taken = 0;
@@ -832,14 +840,14 @@ struct moe_cache_reader {
                     ok = false;
                 }
             }
-            if (p.buf != nullptr && state[i] == 1) {
+            if (p.buf != nullptr && (state[i] == 1 || state[i] == 3)) {
                 ggml_backend_tensor_set_async(backend, p.dst, p.buf + p.skew, p.dst_offs, p.n);
                 slot & s = st.slots[(st.next + i) % st.slots.size()];
                 if (s.event) {
                     ggml_backend_event_record(s.event, backend);
                 }
                 s.busy = true;
-                bytes += p.n;
+                (state[i] == 3 ? host_bytes : bytes) += p.n;
             } else {
                 ggml_backend_tensor_set_async(backend, p.dst, p.src, p.dst_offs, p.n);
             }
@@ -1657,6 +1665,20 @@ struct llama_moe_cache::impl {
                     reader = std::make_unique<moe_cache_reader>(model, cache_backends);
                     if (reader->stages.empty()) {
                         reader.reset();
+                    } else if (const char * env = getenv("LLAMA_MOE_HOST_CACHE_MIB")) {
+                        char * end = nullptr;
+                        const long requested = strtol(env, &end, 10);
+                        const size_t limit = mem_avail / (3*1024*1024);
+                        if (*env && !*end && requested > 0 && requested <= 16384 && limit > 0) {
+                            const size_t slots = std::min((size_t) requested, limit);
+                            if (reader->host_cache.init(slots)) {
+                                LLAMA_LOG_INFO("%s: host expert cache: %zu MiB\n", __func__, slots);
+                            } else {
+                                LLAMA_LOG_WARN("%s: host expert cache allocation failed\n", __func__);
+                            }
+                        } else if (*end || requested != 0) {
+                            LLAMA_LOG_WARN("%s: invalid or unavailable host cache budget, disabled\n", __func__);
+                        }
                     }
                 }
             }
@@ -2552,7 +2574,7 @@ struct llama_moe_cache::impl {
         }
 
         if (!uploads.empty()) {
-            reader->upload(backend, uploads);
+            reader->upload(backend, uploads, ids.size() <= (size_t) 8*n_expert_used);
             uploads.clear();
         }
 
@@ -2878,6 +2900,7 @@ struct llama_moe_cache::impl {
             LLAMA_LOG_INFO("llama_moe_cache: large batches: %zu experts copied from the cache, %.2f MiB\n", stats_copy.hits, stats_copy.bytes/1024.0/1024.0);
         }
         if (reader) {
+            LLAMA_LOG_INFO("llama_moe_cache: host cache: %.2f MiB served\n", reader->host_bytes/1024.0/1024.0);
             LLAMA_LOG_INFO("llama_moe_cache: direct I/O: %.2f MiB read%s\n", reader->bytes/1024.0/1024.0, reader->ok ? "" : ", disabled after a failed read");
         }
         for (const device & d : devices) {

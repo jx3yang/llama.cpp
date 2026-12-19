@@ -33,6 +33,14 @@ Closer to the limit, the page cache still holds most of the experts used in deco
 - `LLAMA_MOE_CACHE_DIRECT_IO=0` keeps the reads through mmap
 - `LLAMA_MOE_CACHE_DIRECT_IO=1` uses direct I/O for the unpinned experts whatever the model size
 
+### Optional RAM cache for direct reads
+
+Set `LLAMA_MOE_HOST_CACHE_MIB=2048` to request up to 2 GiB per reader. Unset or zero disables it. The accepted range is 1–16384 MiB, capped at one third of available host memory at reader creation. This is a startup estimate. Leave room for other applications and monitor swap use. Each model context with its own reader can consume a separate budget.
+
+On small expert fills, the direct I/O workers check a shared RAM cache before reading the file. Each 1 MiB slot stores one exact mapped address and length. The first successful read populates the slot. Every eighth competing successful miss replaces it to limit RAM writes. Larger pieces and bulk prompt uploads bypass this cache. The workers copy hits into the existing staging buffers so an eviction cannot change an in-flight GPU upload. File read failures still fall back to mmap.
+
+Use `-lv 4` to see the allocated size at startup and the cumulative MiB served at shutdown. GPU cache misses still count as misses even if RAM supplies them. Compare direct read bytes and end-to-end time with identical prompts. A lower read count can still cost more time on short runs.
+
 ## Picking the arguments
 
 `--moe-cache-fit` picks the arguments from the free memory and the CPUs when the model is loaded. An argument that you give is kept. The choices are logged in one block, with a command line that gives the same result.
